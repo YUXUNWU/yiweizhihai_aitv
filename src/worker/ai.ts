@@ -2,8 +2,8 @@ import { LIMITS, sanitizeCode, validateCode, type AnimCode } from '../shared/dsl
 import { mockCode } from '../shared/mock.ts';
 import type { AiBinding } from './env.ts';
 
-/** CF Free 额度内当前最强：552B MoE，编码/推理/agentic 能力最强 */
-export const MODEL = '@cf/deepseek-ai/deepseek-v4.1-flash-1214';
+/** CF Free 计划内可用且编码/指令跟随强：Qwen 3.8 27B dense（DeepSeek V4.1 Flash / GLM-5.3 需 Paid，5035） */
+export const MODEL = '@cf/qwen/qwen3.8-27b';
 
 const SYSTEM = `你是一位顶尖的创意前端工程师和 Motion Designer。用户用一句中文描述想要的动画，你输出一份**完整、自包含、令人惊艳的 HTML 动画文档**。
 
@@ -91,7 +91,7 @@ export async function generateAnimation(prompt: string, opts: GenerateOptions = 
       ],
       max_completion_tokens: 32768,
       temperature: 0.8,
-      reasoning_effort: 'max',
+      reasoning_effort: 'xhigh',
       chat_template_kwargs: { enable_thinking: true },
     });
     const html = extractHtml(modelText(res));
