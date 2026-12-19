@@ -1,11 +1,10 @@
 import { LIMITS, type AnimCode } from '../shared/dsl.ts';
-import { mockCode, INSPIRATIONS } from '../shared/mock.ts';
-import { generate, getScript } from './net.ts';
+import { mockCode } from '../shared/mock.ts';
+import { generateStream, getScript } from './net.ts';
 import { recordHtmlVideo, type VideoResult } from './recorder.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const chat = $('chat');
-const welcome = $('welcome');
 const messages = $('messages');
 const promptBox = $<HTMLTextAreaElement>('prompt');
 const sendBtn = $<HTMLButtonElement>('gen');
@@ -30,8 +29,14 @@ function setBusy(v: boolean): void {
   sendBtn.disabled = v;
 }
 
-function hideWelcome(): void {
-  welcome.hidden = true;
+function seedGreeting(): void {
+  messages.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'msg assistant greeting';
+  root.innerHTML = `<div class="avatar" aria-hidden="true">${AVATAR_SVG}</div><div class="body"><p class="greeting-title"></p><p class="greeting-sub"></p></div>`;
+  (root.querySelector('.greeting-title') as HTMLElement).textContent = 'Hi，我是动画助手';
+  (root.querySelector('.greeting-sub') as HTMLElement).textContent = '描述你想要的动画，我会直接生成 MP4 视频';
+  messages.appendChild(root);
 }
 
 function addUserMessage(text: string): void {
@@ -115,16 +120,43 @@ async function doGenerate(): Promise<void> {
   setBusy(true);
   promptBox.value = '';
   autoGrow();
-  hideWelcome();
   addUserMessage(text);
   const body = addAssistant();
-  const label = showLoading(body, '正在生成动画…');
+  body.innerHTML = '<div class="loading"><span class="dots"><i></i><i></i><i></i></span><span class="loading-text"></span></div><div class="think" hidden></div>';
+  const label = body.querySelector('.loading-text') as HTMLElement;
+  const thinkEl = body.querySelector('.think') as HTMLElement;
+  label.textContent = '正在思考…';
+
+  let thinking = '';
+  let contentLen = 0;
+  let lastPaint = 0;
+  const paintThinking = () => {
+    const now = performance.now();
+    if (now - lastPaint < 80) return;
+    lastPaint = now;
+    if (thinking) {
+      thinkEl.hidden = false;
+      thinkEl.textContent = thinking.slice(-280);
+    }
+    scrollBottom();
+  };
 
   const mock = new URLSearchParams(location.search).get('mock') === '1';
   let anim: AnimCode;
   let reply: string;
   try {
-    const r = await generate(text, mock);
+    const r = await generateStream(text, mock, {
+      onThinking: (t) => {
+        thinking += t;
+        if (contentLen === 0) label.textContent = '深入思考中…';
+        paintThinking();
+      },
+      onContent: (t) => {
+        contentLen += t.length;
+        label.textContent = `正在编写动画代码…（已输出 ${contentLen} 字）`;
+        paintThinking();
+      },
+    });
     anim = r.anim;
     reply = r.source === 'ai' ? '已为你生成动画视频：' : `AI 暂不可用，已用内置模板生成：`;
     if (r.id) history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
@@ -133,6 +165,8 @@ async function doGenerate(): Promise<void> {
     reply = `接口不可用（${e instanceof Error ? e.message : String(e)}），已用内置模板生成：`;
   }
 
+  thinkEl.hidden = true;
+  thinkEl.textContent = '';
   label.textContent = '正在渲染视频 0%';
   try {
     const result = await recordHtmlVideo(anim, (p) => {
@@ -160,7 +194,6 @@ async function doGenerate(): Promise<void> {
 async function loadScript(id: string): Promise<void> {
   try {
     const r = await getScript(id);
-    hideWelcome();
     addUserMessage(r.prompt || '已保存的作品');
     const body = addAssistant();
     const reply = r.source === 'ai' ? '已为你生成动画视频：' : '已用内置模板生成：';
@@ -170,23 +203,9 @@ async function loadScript(id: string): Promise<void> {
   }
 }
 
-/* ------------------------------ 新对话 ------------------------------ */
-
-function newChat(): void {
-  if (busy) return;
-  messages.innerHTML = '';
-  welcome.hidden = false;
-  promptBox.value = '';
-  autoGrow();
-  objectUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
-  history.replaceState(null, '', location.pathname);
-  promptBox.focus();
-}
-
 /* ------------------------------ 事件绑定 ------------------------------ */
 
 sendBtn.addEventListener('click', () => void doGenerate());
-$('newchat').addEventListener('click', newChat);
 promptBox.addEventListener('input', autoGrow);
 promptBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -195,25 +214,19 @@ promptBox.addEventListener('keydown', (e) => {
   }
 });
 
-function buildSuggestions(): void {
-  const box = $('suggestions');
-  const picks = INSPIRATIONS.slice(0, 4);
-  for (const text of picks) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chip';
-    b.textContent = text;
-    b.addEventListener('click', () => {
-      promptBox.value = text;
-      autoGrow();
-      promptBox.focus();
-    });
-    box.appendChild(b);
-  }
+function syncViewportHeight(): void {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
 }
 
 async function boot(): Promise<void> {
-  buildSuggestions();
+  syncViewportHeight();
+  window.addEventListener('resize', syncViewportHeight);
+  window.addEventListener('orientationchange', () => window.setTimeout(syncViewportHeight, 200));
+  window.visualViewport?.addEventListener('resize', syncViewportHeight);
+  promptBox.addEventListener('focus', () => { window.setTimeout(scrollBottom, 260); });
+
+  seedGreeting();
   const params = new URLSearchParams(location.search);
   const sid = params.get('s');
   if (sid && /^[a-z0-9]{6,24}$/i.test(sid)) await loadScript(sid);

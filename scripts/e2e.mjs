@@ -69,14 +69,35 @@ const goodCode = `<!doctype html><html><head><style>
 .i{position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;background:#7c5cff;
 transform:rotate(calc(var(--t) * 360deg)) translateX(180px)}
 </style></head><body><div class="stage"><div class="i"></div></div></body></html>`;
+function sseStream(parts) {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    start(c) {
+      for (const p of parts) c.enqueue(enc.encode(p));
+      c.enqueue(enc.encode('data: [DONE]\n\n'));
+      c.close();
+    },
+  });
+}
 const ai = {
   async run(model, inputs) {
     aiCalls++;
     ok(model.startsWith('@cf/'), 'AI 调用使用官方模型 ID');
     ok(Array.isArray(inputs.messages) && inputs.messages.length === 2, 'AI 输入含 system + user messages');
     if (aiMode === 'throw') throw new Error('capacity 3040');
-    if (aiMode === 'garbage') return { response: '抱歉，我无法生成 HTML' };
-    return { response: '```html\n' + goodCode + '\n```', usage: { neurons: 42 } };
+    const content = aiMode === 'garbage' ? '抱歉，我无法生成 HTML' : '```html\n' + goodCode + '\n```';
+    if (inputs.stream) {
+      eq(inputs.stream, true, '流式调用带 stream=true');
+      const mid = Math.floor(content.length / 2);
+      const chunk = (delta) => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n';
+      return sseStream([
+        chunk({ reasoning_content: '先构思层次与时间线。' }),
+        chunk({ content: content.slice(0, mid) }),
+        chunk({ content: content.slice(mid) }),
+        'data: ' + JSON.stringify({ usage: { neurons: 77 } }) + '\n\n',
+      ]);
+    }
+    return { response: content, usage: { neurons: 42 } };
   },
 };
 
@@ -103,7 +124,7 @@ eq(r.status, 200, 'AI 生成 200');
 j = await r.json();
 eq(j.ok, true, 'AI 生成 ok');
 eq(j.source, 'ai', '来源为 ai');
-eq(j.model, '@cf/openai/gpt-oss-120b', '模型名');
+eq(j.model, '@cf/qwen/qwen3.8-27b', '模型名');
 eq(j.neurons, 42, 'Neurons 用量被记录');
 ok(/^[a-f0-9]{12}$/.test(j.id), '作品 id 为 12 位 hex');
 eq(S.validateCode(j.anim).length, 0, 'AI 产物是合法代码动画');
@@ -132,13 +153,57 @@ ok(!('dsl_json' in j.scripts[0]), '画廊不返回大字段 dsl_json');
 ok(!('videos' in j), '画廊不再返回 videos 字段');
 eq((await call('/api/gallery?limit=0').then((x) => x.json())).scripts.length, 1, 'limit 下限被夹紧到 1');
 
+/* ---------------- 流式生成 SSE ---------------- */
+const parseSSE = async (res) => {
+  const text = await res.text();
+  return text.split('\n\n').filter((b) => b.trim()).map((block) => {
+    let event = 'message'; let data = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data += line.slice(5).trim();
+    }
+    return { event, data: JSON.parse(data) };
+  });
+};
+aiMode = 'ok';
+const beforeStream = aiCalls;
+r = await call('/api/generate/stream', postJSON({ prompt: '流式烟花' }));
+eq(r.status, 200, '流式接口 200');
+ok((r.headers.get('content-type') || '').includes('text/event-stream'), '流式接口返回 SSE');
+let events = await parseSSE(r);
+ok(events.some((e) => e.event === 'thinking' && e.data.text.includes('构思')), 'SSE 含思考增量');
+ok(events.some((e) => e.event === 'content') && events.filter((e) => e.event === 'content').length === 2, 'SSE 含代码增量');
+const doneEv = events.find((e) => e.event === 'done');
+ok(doneEv && doneEv.data.ok === true, 'SSE 含 done 事件');
+eq(doneEv.data.source, 'ai', '流式来源为 ai');
+eq(doneEv.data.neurons, 77, '流式记录 neurons');
+eq(aiCalls, beforeStream + 1, '流式调用 AI 一次');
+ok(/^[a-f0-9]{12}$/.test(doneEv.data.id), '流式作品 id 12 位 hex');
+eq(S.validateCode(doneEv.data.anim).length, 0, '流式产物合法');
+ok(/<html[\s>]/i.test(doneEv.data.anim.code), '流式产物为完整 HTML');
+ok(rows.scripts.some((s) => s.id === doneEv.data.id && s.source === 'ai'), '流式结果已入库');
+aiMode = 'garbage';
+r = await call('/api/generate/stream', postJSON({ prompt: '流式垃圾' }));
+events = await parseSSE(r);
+eq(events.find((e) => e.event === 'done').data.source, 'fallback', '流式垃圾输出降级');
+aiMode = 'throw';
+r = await call('/api/generate/stream', postJSON({ prompt: '流式异常' }));
+events = await parseSSE(r);
+eq(events.find((e) => e.event === 'done').data.source, 'fallback', '流式异常降级');
+aiMode = 'ok';
+r = await call('/api/generate/stream', postJSON({ prompt: '流式离线', mock: true }));
+events = await parseSSE(r);
+eq(events.find((e) => e.event === 'done').data.source, 'mock', '流式 mock 走离线模板');
+eq((await call('/api/generate/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'x' })).status, 400, '流式非 JSON 400');
+
 /* ---------------- 生成：mock / 降级 / 异常 ---------------- */
 aiMode = 'ok';
+const aiCallsBeforeMock = aiCalls;
 r = await call('/api/generate', postJSON({ prompt: '海面起伏的波浪光点', mock: true })); j = await r.json();
 eq(j.source, 'mock', 'body.mock 走离线模板');
 eq(j.neurons, 0, 'mock 不耗 Neurons');
 ok(/<html[\s>]/i.test(j.anim.code), '模板是完整 HTML');
-eq(aiCalls, 1, 'mock 不调用 AI');
+eq(aiCalls, aiCallsBeforeMock, 'mock 不调用 AI');
 
 r = await call('/api/generate', postJSON({}, { 'x-mock-ai': '1' })); j = await r.json();
 eq(j.source, 'mock', '请求头 x-mock-ai 走离线模板');

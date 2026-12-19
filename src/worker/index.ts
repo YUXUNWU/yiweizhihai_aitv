@@ -1,5 +1,5 @@
 import { INSPIRATIONS } from '../shared/mock.ts';
-import { generateAnimation, MODEL } from './ai.ts';
+import { generateAnimation, streamAnimation, MODEL } from './ai.ts';
 import { getScript, incPlay, listScripts, saveScript } from './db.ts';
 import type { Env } from './env.ts';
 
@@ -50,6 +50,33 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       id, prompt, code: gen.anim.code, model: gen.model, source: gen.source, neurons: gen.neurons,
     });
     return json({ ok: true, id, anim: gen.anim, source: gen.source, model: gen.model, neurons: gen.neurons, note: gen.note });
+  }
+
+  // 流式生成（SSE）：绕开 Cloudflare 代理 100s 首字节超时
+  if (path === '/api/generate/stream' && method === 'POST') {
+    let body: { prompt?: string; mock?: boolean } = {};
+    try { body = await request.json() as typeof body; } catch { return err('请求体必须是 JSON'); }
+    const prompt = typeof body.prompt === 'string' ? body.prompt.slice(0, 400) : '';
+    const forceMock = env.MOCK_AI === '1' || body.mock === true || request.headers.get('x-mock-ai') === '1';
+    const stream = await streamAnimation(prompt, {
+      ai: env.AI, forceMock,
+      onDone: async (gen, p) => {
+        const id = newId();
+        await saveScript(env.DB, {
+          id, prompt: p, code: gen.anim.code, model: gen.model, source: gen.source, neurons: gen.neurons,
+        });
+        return id;
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        'x-accel-buffering': 'no',
+        ...CORS,
+      },
+    });
   }
 
   // 读取单条作品（深链 ?s=<id> 用）

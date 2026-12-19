@@ -12,6 +12,11 @@
 
 * { box-sizing: border-box; }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html, body {
   margin: 0;
   height: 100%;
@@ -20,122 +25,38 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
-body { overflow: hidden; }
+body {
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  touch-action: manipulation;
+}
 
 .app {
   width: 100%;
   max-width: 760px;
+  height: 100vh;
   height: 100dvh;
+  height: var(--app-h, 100dvh);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  overflow: hidden;
 }
-
-.top {
-  height: 52px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
-  padding-top: env(safe-area-inset-top);
-}
-
-.brand {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: .2px;
-}
-
-.icon-btn {
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: #4b5058;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  padding: 0;
-  transition: background .15s;
-}
-
-.icon-btn:hover { background: #f2f3f5; }
-.icon-btn:active { background: #e9ebef; }
-.icon-btn svg { width: 20px; height: 20px; }
-.icon-btn.ghost { pointer-events: none; }
 
 .chat {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 0 16px 8px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 8px;
 }
 
-.welcome {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 24px 4px 48px;
-}
 
-.welcome[hidden] { display: none; }
-
-.logo {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #5b7bff, #3b5bfd);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(77, 107, 254, .28);
-}
-
-.logo svg { width: 34px; height: 34px; }
-
-.welcome h1 {
-  margin: 18px 0 8px;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.welcome p {
-  margin: 0;
-  font-size: 14px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.suggestions {
-  margin-top: 26px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  max-width: 420px;
-}
-
-.chip {
-  border: 1px solid var(--line);
-  background: #f7f8fa;
-  color: #4b5058;
-  border-radius: 14px;
-  padding: 9px 13px;
-  font-size: 13px;
-  line-height: 1.3;
-  cursor: pointer;
-  transition: background .15s, border-color .15s;
-}
-
-.chip:hover, .chip:active { background: #eef3ff; border-color: #d6e0ff; }
 
 .messages {
   display: flex;
@@ -144,7 +65,6 @@ body { overflow: hidden; }
   padding: 8px 0 16px;
 }
 
-.messages:empty { display: none; }
 
 .msg.user {
   align-self: flex-end;
@@ -187,6 +107,35 @@ body { overflow: hidden; }
 }
 
 .reply-text { margin: 0; word-break: break-word; }
+
+.think {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #9aa0aa;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 7em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 34%);
+  mask-image: linear-gradient(to bottom, transparent, #000 34%);
+}
+
+.think[hidden] { display: none; }
+
+.greeting-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.greeting-sub {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.6;
+}
 .reply-text.err { color: var(--danger); }
 
 .loading {
@@ -235,6 +184,7 @@ body { overflow: hidden; }
 }
 
 .file-card:hover, .file-card:active { background: #eef3ff; border-color: #d6e0ff; }
+.file-card, .send, .msg { touch-action: manipulation; }
 
 .file-icon {
   width: 40px;
@@ -305,9 +255,13 @@ body { overflow: hidden; }
   outline: none;
   background: transparent;
   color: var(--text);
-  font: 15px/1.55 inherit;
+  font: 16px/1.55 inherit;
   padding: 5px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+
+.composer textarea::-webkit-scrollbar { display: none; }
 
 .composer textarea::placeholder { color: #9aa0aa; }
 

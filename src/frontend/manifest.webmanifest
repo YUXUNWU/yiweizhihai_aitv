@@ -1,0 +1,19 @@
+{
+  "name": "动画生成",
+  "short_name": "动画生成",
+  "description": "一句话生成 MP4 动画视频",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

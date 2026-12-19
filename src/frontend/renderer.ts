@@ -21,14 +21,30 @@ function htmlToFragment(html: string): string {
   return `${styles}<div class="html-stage-wrap">${doc.body.innerHTML}</div>`;
 }
 
-/** 把模型生成的 HTML 在 --t 时刻渲染到 Canvas。 */
+/** 把模型生成的 HTML 在 --t 时刻渲染到 Canvas。支持 CSS 变量与内联 JS renderFrame(t, frame)。 */
 export async function drawFrame(ctx: CanvasRenderingContext2D, anim: AnimCode, progress: number): Promise<void> {
   try {
     const { host: h, shadow: s } = getHost();
     h.style.width = `${anim.width}px`;
     h.style.height = `${anim.height}px`;
     s.innerHTML = htmlToFragment(anim.code);
+    // 执行内联脚本（供 Remotion 风格的 JS 帧函数使用），并提供全局 stage（ShadowRoot）
+    (window as unknown as { stage?: ShadowRoot }).stage = s;
+    for (const old of Array.from(s.querySelectorAll('script'))) {
+      const ns = document.createElement('script');
+      const type = old.getAttribute('type');
+      if (type) ns.setAttribute('type', type);
+      ns.textContent = old.textContent ?? '';
+      old.replaceWith(ns);
+    }
+    const totalFrames = Math.max(1, Math.round((anim.duration / 1000) * anim.fps));
+    const frame = Math.round(progress * totalFrames);
     h.style.setProperty('--t', String(progress));
+    h.style.setProperty('--frame', String(frame));
+    const render = (window as unknown as { renderFrame?: (t: number, frame: number) => void }).renderFrame;
+    if (typeof render === 'function') {
+      try { render(progress, frame); } catch { /* 脚本错误不影响出帧 */ }
+    }
     const canvas = await toCanvas(h, {
       width: anim.width,
       height: anim.height,

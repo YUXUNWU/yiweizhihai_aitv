@@ -22,7 +22,7 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 
-for (const f of ['index.html', 'style.css', 'favicon.svg']) {
+for (const f of ['index.html', 'style.css', 'favicon.svg', 'manifest.webmanifest']) {
   await cp(path.join(fe, f), path.join(pub, f));
 }
 
