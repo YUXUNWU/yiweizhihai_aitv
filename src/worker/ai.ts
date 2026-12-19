@@ -4,6 +4,8 @@ import type { AiBinding } from './env.ts';
 
 /** CF Free 计划可用且编码强；开启 xhigh 思考 + SSE 流式，避开 100s 代理超时 */
 export const MODEL = '@cf/qwen/qwen3.8-27b';
+/** 备用模型：输出短且稳定完整，主模型多次续写仍不完整时整篇重试 */
+const BACKUP_MODEL = '@cf/openai/gpt-oss-120b';
 
 const SYSTEM = `你是一位顶尖的创意前端工程师、Motion Designer，擅长 Remotion 风格的程序化视频动画。用户用一句中文描述想要的动画，你输出一份**完整、自包含、可直接逐帧渲染成 MP4 的 HTML 动画文档**。
 
@@ -11,6 +13,7 @@ const SYSTEM = `你是一位顶尖的创意前端工程师、Motion Designer，�
 
 【输出契约】
 - 输出完整文档：<\!doctype html><html><head><style>...</style></head><body>...</body></html>
+- 【完整性优先】必须完整输出到 </html> 闭合，宁可减少次要动画细节也不能中途截断；代码保持紧凑、避免重复，整体尽量控制在 12000 字符以内。
 - 所有 CSS / SVG / JS 全部内联，禁止任何外部资源、字体、图片、脚本 URL、@import。
 - 固定 720x720 舞台：.stage{position:relative;width:720px;height:720px;overflow:hidden}
 - 时长 6 秒、30fps、共 180 帧，由确定性帧进度驱动：
@@ -38,14 +41,28 @@ export interface GenResult {
   note: string;
 }
 
-/** 从模型文本中挖出完整 HTML 文档 */
+/** 判断 HTML 文档是否完整（必须有闭合 </html> 且 script 开闭数量匹配，避免截断代码被当成成品） */
+export function hasCompleteHtml(text: string): boolean {
+  const lower = text.toLowerCase();
+  const start = lower.search(/<html[\s>]/);
+  if (start < 0) return false;
+  const end = lower.lastIndexOf('</html>');
+  if (end < start) return false;
+  const opens = (lower.match(/<script(?:\s[^>]*)?>/g) ?? []).length;
+  const closes = (lower.match(/<\/script>/g) ?? []).length;
+  return opens <= closes;
+}
+
+/** 从模型文本中挖出完整 HTML 文档；不完整返回 null */
 export function extractHtml(text: string): string | null {
   const fence = text.match(/```(?:html|htm)?\s*([\s\S]*?)```/i);
   const body = fence ? fence[1] : text;
-  const start = body.search(/<\!doctype\s+html|<html[\s>]/i);
+  if (!hasCompleteHtml(body)) return null;
+  const lower = body.toLowerCase();
+  const start = lower.search(/<\!doctype\s+html|<html[\s>]/i);
   if (start < 0) return null;
-  const end = body.toLowerCase().lastIndexOf('</html>');
-  return (end > start ? body.slice(start, end + 7) : body.slice(start)).trim();
+  const end = lower.lastIndexOf('</html>');
+  return body.slice(start, end + 7).trim();
 }
 
 function modelText(res: unknown): string {
@@ -75,22 +92,31 @@ export interface GenerateOptions {
   forceMock?: boolean;
 }
 
-const MODEL_INPUT = {
-  max_completion_tokens: 32768,
-  temperature: 0.8,
-  reasoning_effort: 'low',
-  chat_template_kwargs: { enable_thinking: true },
+const MODEL_INPUT: Record<string, Record<string, unknown>> = {
+  [MODEL]: {
+    max_completion_tokens: 32768,
+    temperature: 0.8,
+    reasoning_effort: 'low',
+    chat_template_kwargs: { enable_thinking: true },
+  },
+  [BACKUP_MODEL]: {
+    max_completion_tokens: 8192,
+    temperature: 0.8,
+    reasoning_effort: 'low',
+  },
 };
+
+const CONTINUE_PROMPT = '你的输出在代码中途被截断了。请紧接着截断处继续输出剩余的 HTML/CSS/JS，直到完整闭合 </script>、</body>、</html>。不要重复已输出过的内容，不要解释，不要 Markdown 代码块，不要重新开始。';
 
 function promptText(prompt: string): string {
   const clean = (prompt || '').trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, LIMITS.maxPromptLen);
   return clean || '几何体旋转起舞';
 }
 
-function buildResult(content: string, neurons: number, seed: string, okNote: string): GenResult {
+function buildResult(content: string, neurons: number, seed: string, okNote: string, model: string = MODEL): GenResult {
   const html = extractHtml(content);
   if (!html) {
-    return { anim: mockCode(seed), source: 'fallback', model: MODEL, neurons, note: '模型未返回 HTML 文档，已降级为模板' };
+    return { anim: mockCode(seed), source: 'fallback', model, neurons, note: '模型未返回完整 HTML 文档，已降级为模板' };
   }
   try {
     const anim = sanitizeCode({
@@ -106,10 +132,10 @@ function buildResult(content: string, neurons: number, seed: string, okNote: str
     }, seed);
     const errs = validateCode(anim);
     if (errs.length) throw new Error(`HTML 校验失败: ${errs[0]}`);
-    return { anim, source: 'ai', model: MODEL, neurons, note: okNote };
+    return { anim, source: 'ai', model, neurons, note: okNote };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return { anim: mockCode(seed), source: 'fallback', model: MODEL, neurons, note: `AI 不可用已降级为模板：${reason.slice(0, 120)}` };
+    return { anim: mockCode(seed), source: 'fallback', model, neurons, note: `AI 不可用已降级为模板：${reason.slice(0, 120)}` };
   }
 }
 
@@ -138,7 +164,7 @@ export async function generateAnimation(prompt: string, opts: GenerateOptions = 
         { role: 'system', content: SYSTEM },
         { role: 'user', content: `动画描述：${text}` },
       ],
-      ...MODEL_INPUT,
+      ...MODEL_INPUT[MODEL],
     });
     return buildResult(modelText(res), neuronsOf(res), text, 'Workers AI 生成 HTML 动画');
   } catch (err) {
@@ -189,68 +215,111 @@ export async function streamAnimation(prompt: string, opts: StreamGenOptions = {
           return;
         }
 
-        const res = await opts.ai.run(MODEL, {
-          messages: [
-            { role: 'system', content: SYSTEM },
-            { role: 'user', content: `动画描述：${text}` },
-          ],
-          ...MODEL_INPUT,
-          stream: true,
-        });
-        const streamRes = res as unknown as ReadableStream<Uint8Array> | null;
-
-        if (!streamRes || typeof streamRes.getReader !== 'function') {
-          const content = modelText(res);
-          if (content) emit('content', { text: content });
-          await finish(buildResult(content, neuronsOf(res), text, 'Workers AI 生成 HTML 动画'));
-          return;
-        }
-
-        const upstream = streamRes.getReader();
-        reader = upstream;
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let content = '';
         let neurons = 0;
 
-        const handleLine = (rawLine: string) => {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) return;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === '[DONE]') return;
-          let j: Record<string, any>;
-          try { j = JSON.parse(payload) as Record<string, any>; } catch { return; }
-          if (typeof j.neurons === 'number') neurons = j.neurons;
-          if (typeof j.usage?.neurons === 'number') neurons = j.usage.neurons;
-          const delta = j.choices?.[0]?.delta as Record<string, unknown> | undefined;
-          if (delta) {
-            const rt = typeof delta.reasoning_content === 'string' ? delta.reasoning_content
-              : typeof delta.reasoning === 'string' ? delta.reasoning : '';
-            if (rt) emit('thinking', { text: rt });
-            const ct = typeof delta.content === 'string' ? delta.content : '';
-            if (ct) { content += ct; emit('content', { text: ct }); }
-          } else if (typeof j.response === 'string') {
-            content += j.response;
-            emit('content', { text: j.response });
+        const readOnce = async (model: string, messages: { role: string; content: string }[]): Promise<{ content: string; finish: string }> => {
+          const res = await opts.ai!.run(model, {
+            messages,
+            ...MODEL_INPUT[model],
+            stream: true,
+          });
+          const streamRes = res as unknown as ReadableStream<Uint8Array> | null;
+
+          if (!streamRes || typeof streamRes.getReader !== 'function') {
+            const content = modelText(res);
+            if (content) emit('content', { text: content });
+            neurons += neuronsOf(res);
+            return { content, finish: 'stop' };
           }
+
+          const upstream = streamRes.getReader();
+          reader = upstream;
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let content = '';
+          let finish = '';
+          let attemptNeurons = 0;
+
+          const handleLine = (rawLine: string) => {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) return;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') return;
+            let j: Record<string, any>;
+            try { j = JSON.parse(payload) as Record<string, any>; } catch { return; }
+            if (j.error) {
+              const e = j.error as { message?: string } | string;
+              throw new Error(typeof e === 'string' ? e : String(e?.message ?? '模型流式错误'));
+            }
+            if (typeof j.neurons === 'number') attemptNeurons = j.neurons;
+            if (typeof j.usage?.neurons === 'number') attemptNeurons = j.usage.neurons;
+            const choice = j.choices?.[0] as Record<string, any> | undefined;
+            if (typeof choice?.finish_reason === 'string' && choice.finish_reason) finish = choice.finish_reason;
+            const delta = choice?.delta as Record<string, unknown> | undefined;
+            if (delta) {
+              const rt = typeof delta.reasoning_content === 'string' ? delta.reasoning_content
+                : typeof delta.reasoning === 'string' ? delta.reasoning : '';
+              if (rt) emit('thinking', { text: rt });
+              const ct = typeof delta.content === 'string' ? delta.content : '';
+              if (ct) { content += ct; emit('content', { text: ct }); }
+            } else if (typeof j.response === 'string') {
+              content += j.response;
+              emit('content', { text: j.response });
+            }
+          };
+
+          while (!cancelled) {
+            const { done, value } = await upstream.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let nl = -1;
+            while ((nl = buffer.indexOf('\n')) >= 0) {
+              const line = buffer.slice(0, nl);
+              buffer = buffer.slice(nl + 1);
+              handleLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) handleLine(buffer);
+          neurons += attemptNeurons;
+          return { content, finish };
         };
 
-        while (!cancelled) {
-          const { done, value } = await upstream.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let nl = -1;
-          while ((nl = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, nl);
-            buffer = buffer.slice(nl + 1);
-            handleLine(line);
+        // 主模型输出可能被截断：先自动续写最多 2 次；仍不完整则整篇切换备用模型重试
+        const candidates = [MODEL, BACKUP_MODEL];
+        let fullContent = '';
+        let usedModel = MODEL;
+        for (const candidate of candidates) {
+          if (cancelled) return;
+          const messages: { role: string; content: string }[] = [
+            { role: 'system', content: SYSTEM },
+            { role: 'user', content: `动画描述：${text}` },
+          ];
+          let content = '';
+          try {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              const part = await readOnce(candidate, messages);
+              if (cancelled) return;
+              content += part.content;
+              if (hasCompleteHtml(content)) break;
+              if (!content.trim() || attempt === 2) break;
+              messages.push({ role: 'assistant', content });
+              messages.push({ role: 'user', content: CONTINUE_PROMPT });
+            }
+          } catch (err) {
+            if (candidate === BACKUP_MODEL) throw err;
+            content = '';
+          }
+          usedModel = candidate;
+          fullContent = content;
+          if (hasCompleteHtml(content)) break;
+          if (candidate !== BACKUP_MODEL) {
+            emit('thinking', { text: '\n\n[主模型输出不完整，切换备用模型重新生成…]\n' });
           }
         }
-        buffer += decoder.decode();
-        if (buffer.trim()) handleLine(buffer);
 
         if (cancelled) return;
-        await finish(buildResult(content, neurons, text, 'Workers AI 流式生成 HTML 动画'));
+        await finish(buildResult(fullContent, neurons, text, 'Workers AI 流式生成 HTML 动画', usedModel));
       } catch (err) {
         if (cancelled) return;
         await finish(fallbackFromError(text, err));

@@ -64,6 +64,7 @@ const db = { prepare(sql) { return new Stmt(sql); } };
 /* ---------------- Mock AI binding ---------------- */
 let aiMode = 'ok';
 let aiCalls = 0;
+let truncateCalls = 0;
 const goodCode = `<!doctype html><html><head><style>
 .stage{position:relative;width:720px;height:720px;overflow:hidden;background:#0b1020}
 .i{position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;background:#7c5cff;
@@ -83,11 +84,21 @@ const ai = {
   async run(model, inputs) {
     aiCalls++;
     ok(model.startsWith('@cf/'), 'AI 调用使用官方模型 ID');
-    ok(Array.isArray(inputs.messages) && inputs.messages.length === 2, 'AI 输入含 system + user messages');
+    ok(Array.isArray(inputs.messages) && inputs.messages.length >= 2 && inputs.messages[0].role === 'system' && inputs.messages[1].role === 'user', 'AI 输入含 system + user messages');
     if (aiMode === 'throw') throw new Error('capacity 3040');
     const content = aiMode === 'garbage' ? '抱歉，我无法生成 HTML' : '```html\n' + goodCode + '\n```';
     if (inputs.stream) {
       eq(inputs.stream, true, '流式调用带 stream=true');
+      if (aiMode === 'truncate') {
+        truncateCalls++;
+        const full = '```html\n' + goodCode + '\n```';
+        const cut = full.length - 30;
+        const piece = truncateCalls === 1 ? full.slice(0, cut) : full.slice(cut);
+        return sseStream([
+          'data: ' + JSON.stringify({ choices: [{ delta: { content: piece } }] }) + '\n\n',
+          'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: truncateCalls === 1 ? 'length' : 'stop' }], usage: { neurons: 11 } }) + '\n\n',
+        ]);
+      }
       const mid = Math.floor(content.length / 2);
       const chunk = (delta) => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n';
       return sseStream([
@@ -182,6 +193,15 @@ ok(/^[a-f0-9]{12}$/.test(doneEv.data.id), '流式作品 id 12 位 hex');
 eq(S.validateCode(doneEv.data.anim).length, 0, '流式产物合法');
 ok(/<html[\s>]/i.test(doneEv.data.anim.code), '流式产物为完整 HTML');
 ok(rows.scripts.some((s) => s.id === doneEv.data.id && s.source === 'ai'), '流式结果已入库');
+aiMode = 'truncate';
+truncateCalls = 0;
+r = await call('/api/generate/stream', postJSON({ prompt: '流式截断续写' }));
+events = await parseSSE(r);
+const truncDone = events.find((e) => e.event === 'done');
+eq(truncateCalls, 2, '截断后自动续写一次');
+eq(truncDone.data.source, 'ai', '续写后完整输出判定为 ai');
+ok(/<\/html>/i.test(truncDone.data.anim.code), '续写后 HTML 完整闭合');
+eq(S.validateCode(truncDone.data.anim).length, 0, '续写产物合法');
 aiMode = 'garbage';
 r = await call('/api/generate/stream', postJSON({ prompt: '流式垃圾' }));
 events = await parseSSE(r);

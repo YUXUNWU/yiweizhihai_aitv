@@ -158,7 +158,7 @@ async function doGenerate(): Promise<void> {
       },
     });
     anim = r.anim;
-    reply = r.source === 'ai' ? '已为你生成动画视频：' : `AI 暂不可用，已用内置模板生成：`;
+    reply = r.source === 'ai' ? '已为你生成动画视频：' : `${r.note || 'AI 暂不可用，已用内置模板生成'}：`;
     if (r.id) history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
   } catch (e) {
     anim = mockCode(text);
