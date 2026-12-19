@@ -1,9 +1,9 @@
 # 动画 HTML Studio
 
-**一句话生成视频动画**。移动端 H5，免注册登录；让 Cloudflare Workers Free 计划可用的 Qwen 3.8 27B 直接写一份完整 HTML 动画，前端逐帧渲染并录制成 WebM 视频。
+**一句话生成视频动画**。移动端 H5，免注册登录；让 Cloudflare Workers Free 计划可用的 gpt-oss-120b 直接写一份完整 HTML 动画，前端逐帧渲染并录制成 WebM 视频。
 
 ```
-用户说一句 → Qwen 3.8 27B 写 HTML/CSS/SVG 动画
+用户说一句 → gpt-oss-120b 写 HTML/CSS/SVG 动画
            → html-to-image 逐帧渲染到 Canvas
            → MediaRecorder 录成 WebM
 ```
@@ -28,7 +28,7 @@ npm run dev:remote                 # 本地连真实 AI（需能访问 workers.d
 ## 核心设计
 
 - **HTML 即视频**：不再用受限 DSL 或 Canvas 小函数。模型输出一份自包含 HTML 文档，CSS/SVG/滤镜/混合模式随便用，画面上限就是模型的创作能力。
-- **不限制模型调用**：开启最高 reasoning（`reasoning_effort: xhigh`）、32768 completion tokens、temperature 0.8，不做代码黑名单，不做 JSON 包装。
+- **不限制模型调用**：`reasoning_effort: low`、8192 completion tokens、temperature 0.8（gpt-oss 开启中/高 reasoning 会耗尽预算只输出思考，low 才能稳定在 20 秒内出完整 HTML），不做代码黑名单，不做 JSON 包装。
 - **逐帧渲染**：HTML 由 `--t`（0..1）驱动，前端用 `html-to-image` 把每一帧渲染到 Canvas，再以 12fps 录制成 WebM。
 - **三级降级**：AI 不可用、额度耗尽或返回无效 HTML 时，自动切到 8 套离线 HTML 模板。`?mock=1`、`.dev.vars` 的 `MOCK_AI=1`、请求头 `x-mock-ai: 1` 均可强制离线。
 - **双入口**：`anim-studio.<子域>.workers.dev` + `aitv.yiweizhihai.fun`（国内主入口）。
@@ -40,7 +40,7 @@ npm run dev:remote                 # 本地连真实 AI（需能访问 workers.d
 | 前端 | 原生 TypeScript + Canvas 2D + esbuild（IIFE），`qrcode-generator` 本地二维码 |
 | 渲染/录制 | `html-to-image` 逐帧栅格化 + `MediaRecorder` 本地 WebM 录制 |
 | 后端 | 单个 Cloudflare Worker + Workers Static Assets + Workers AI binding |
-| 模型 | `@cf/qwen/qwen3.8-27b`（Workers Free 计划可用，27B 指令/编码模型） |
+| 模型 | `@cf/openai/gpt-oss-120b`（Workers Free 计划实测可用，单次约 20s） |
 | 数据库 | D1：`scripts` 表存 HTML 原文，参数化查询 |
 | 部署 | GitHub → Cloudflare Workers Builds |
 

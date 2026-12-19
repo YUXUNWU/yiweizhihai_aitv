@@ -2,8 +2,8 @@ import { LIMITS, sanitizeCode, validateCode, type AnimCode } from '../shared/dsl
 import { mockCode } from '../shared/mock.ts';
 import type { AiBinding } from './env.ts';
 
-/** CF Free 计划内可用且编码/指令跟随强：Qwen 3.8 27B dense（DeepSeek V4.1 Flash / GLM-5.3 需 Paid，5035） */
-export const MODEL = '@cf/qwen/qwen3.8-27b';
+/** CF Free 计划实测可用且够快：gpt-oss-120b，reasoning low 约 20s 出完整 HTML（DeepSeek V4.1 Flash / GLM-5.3 需 Paid 报 5035；GLM-4.7-Flash 与 Qwen3.8 长输出易触发 Cloudflare 100s 超时） */
+export const MODEL = '@cf/openai/gpt-oss-120b';
 
 const SYSTEM = `你是一位顶尖的创意前端工程师和 Motion Designer。用户用一句中文描述想要的动画，你输出一份**完整、自包含、令人惊艳的 HTML 动画文档**。
 
@@ -89,10 +89,9 @@ export async function generateAnimation(prompt: string, opts: GenerateOptions = 
         { role: 'system', content: SYSTEM },
         { role: 'user', content: `动画描述：${text}` },
       ],
-      max_completion_tokens: 32768,
+      max_completion_tokens: 8192,
       temperature: 0.8,
-      reasoning_effort: 'xhigh',
-      chat_template_kwargs: { enable_thinking: true },
+      reasoning_effort: 'low',
     });
     const html = extractHtml(modelText(res));
     if (!html) throw new Error('模型未返回 HTML 文档');

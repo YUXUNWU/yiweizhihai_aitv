@@ -4,53 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d0d0f">
-<meta name="description" content="一句话生成视频动画：免费最强大模型写 HTML，逐帧渲染并录制成 WebM">
 <title>动画 HTML Studio</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="app">
-  <header class="top">
-    <div class="brand"><span class="dot"></span><span>动画 HTML Studio</span></div>
-    <div class="top-right">
-      <span id="src" class="tag">—</span>
-      <span id="engine" class="pill">初始化…</span>
-    </div>
-  </header>
-
   <main>
-    <section class="preview">
-      <div class="stage"><canvas id="stage" width="720" height="720"></canvas></div>
-      <div class="bar">
-        <div class="timeline">
-          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="时间轴">
-          <span id="clock">0.00 / 0.00s</span>
-        </div>
-        <div class="btns">
-          <button id="play" class="btn primary">暂停</button>
-          <button id="reset" class="btn">重播</button>
-          <button id="export" class="btn">导出</button>
-          <button id="share" class="btn">分享</button>
-        </div>
-      </div>
-    </section>
-
-    <div id="meta" class="meta">写一句话，让模型生成一支 HTML 动画。</div>
-
-    <section class="composer">
-      <textarea id="prompt" rows="2" maxlength="400" placeholder="描述你想生成的动画，例如：烟花在夜空绽放…"></textarea>
-      <div class="composer-foot">
-        <label class="mock"><input id="mock" type="checkbox"> 离线模板</label>
-        <button id="gen" class="send" aria-label="生成动画" title="生成动画">↑</button>
-      </div>
-    </section>
+    <div class="stage"><canvas id="stage" width="720" height="720"></canvas></div>
+    <div class="bar">
+      <button id="play" class="btn">暂停</button>
+      <button id="export" class="btn">导出</button>
+      <button id="share" class="btn">分享</button>
+    </div>
+    <div class="composer">
+      <textarea id="prompt" rows="1" maxlength="400" placeholder="描述你想生成的动画…"></textarea>
+      <button id="gen" class="send" aria-label="生成动画" title="生成动画">↑</button>
+    </div>
   </main>
 </div>
 
 <div id="modal" class="modal" hidden>
   <div class="sheet">
-    <div class="sheet-head"><span>扫码或复制链接</span><button id="close" class="link">关闭</button></div>
+    <button id="close" class="link close" aria-label="关闭">×</button>
     <img id="qr" alt="分享二维码">
     <p id="shareurl" class="url"></p>
     <button id="copy" class="btn primary wide">复制链接</button>

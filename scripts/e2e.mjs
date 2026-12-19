@@ -103,7 +103,7 @@ eq(r.status, 200, 'AI 生成 200');
 j = await r.json();
 eq(j.ok, true, 'AI 生成 ok');
 eq(j.source, 'ai', '来源为 ai');
-eq(j.model, '@cf/qwen/qwen3.8-27b', '模型名');
+eq(j.model, '@cf/openai/gpt-oss-120b', '模型名');
 eq(j.neurons, 42, 'Neurons 用量被记录');
 ok(/^[a-f0-9]{12}$/.test(j.id), '作品 id 为 12 位 hex');
 eq(S.validateCode(j.anim).length, 0, 'AI 产物是合法代码动画');
