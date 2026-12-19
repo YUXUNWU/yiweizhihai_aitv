@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="一句话生成编程动画：AI 生成动画 DSL，Canvas 实时渲染，一键导出 WebM">
+<title>动画 DSL Studio · 一句话生成编程动画</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span><b>动画 DSL Studio</b></div>
+  <span id="engine" class="pill">初始化…</span>
+</header>
+
+<main>
+  <section class="stage-wrap">
+    <div class="stage"><canvas id="stage" width="720" height="720"></canvas></div>
+    <div class="timeline">
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="时间轴">
+      <span id="clock">0.00 / 0.00s</span>
+    </div>
+    <div class="ctrls">
+      <button id="play" class="btn primary">暂停</button>
+      <button id="reset" class="btn">重播</button>
+      <button id="export" class="btn">导出 WebM</button>
+      <button id="share" class="btn">扫码分享</button>
+    </div>
+    <div id="recbar" class="recbar" hidden><span class="rec-dot"></span><span id="recmsg">录制中…</span><div class="rec-track"><div id="recfill"></div></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>说一句话，生成动画</h2><span class="muted">免登录 · 免费层</span></div>
+    <textarea id="prompt" rows="2" maxlength="400" placeholder="例如：星空里慢慢亮起的星星，或：霓虹雨夜的雨丝"></textarea>
+    <div class="row">
+      <button id="gen" class="btn primary grow">生成动画</button>
+      <label class="mock"><input id="mock" type="checkbox"> 离线模板</label>
+    </div>
+    <div id="chips" class="chips"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>当前作品</h2><span id="src" class="tag">—</span></div>
+    <div id="meta" class="meta muted">还没有作品，写一句话开始吧。</div>
+    <div id="dslbox" class="dslbox" hidden></div>
+  </section>
+
+  <section id="videosec" class="card" hidden>
+    <div class="card-h"><h2>导出的成片</h2><span class="muted">存于 R2</span></div>
+    <video id="video" controls playsinline loop></video>
+    <a id="download" class="btn" download="animation.webm">下载 WebM</a>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>作品画廊</h2><button id="refresh" class="link">刷新</button></div>
+    <div class="tabs"><button data-tab="all" class="tab on">最近</button><button data-tab="mine" class="tab">我的</button></div>
+    <div id="gallery" class="gallery muted">加载中…</div>
+  </section>
+
+  <p class="foot">Workers · Workers AI · D1 · R2 · Workers Static Assets｜全 Cloudflare 免费层驱动</p>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="sheet">
+    <div class="card-h"><h2>扫码进入这支动画</h2><button id="close" class="link">关闭</button></div>
+    <img id="qr" alt="分享二维码">
+    <p id="shareurl" class="url"></p>
+    <div class="row"><button id="copy" class="btn primary grow">复制链接</button></div>
+    <p class="muted small">手机扫一扫直接打开该作品；也可把链接发给好友。</p>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
