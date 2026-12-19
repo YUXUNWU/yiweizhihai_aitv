@@ -8,19 +8,27 @@ export const MODEL = '@cf/zai-org/glm-4.7-flash';
 const SYSTEM = `你是一个"动画 DSL 编译器"。用户用一句中文描述想要的动画，你只输出一个 JSON 对象，不要任何解释、不要 Markdown 代码块、不要注释。
 
 JSON 结构（严格遵守）：
-{"title":"短标题","duration":5000,"fps":30,"width":720,"height":720,
+{"title":"短标题","duration":6000,"fps":30,"width":720,"height":720,
  "background":{"from":"#0b1020","to":"#251a4a","angle":135},
  "caption":"一句画面说明",
- "elements":[{"kind":"circle","color":"#7c5cff","size":40,"x":360,"y":360,
-   "glow":true,"ease":"easeInOut",
-   "keys":[{"t":0,"opacity":0,"scale":0.3},{"t":0.5,"opacity":1,"scale":1.2},{"t":1,"opacity":0,"scale":0.4}]}]}
+ "elements":[
+  {"kind":"circle","color":"#7c5cff","size":18,"x":180,"y":240,"glow":true,"ease":"easeOut",
+   "keys":[{"t":0,"x":120,"y":520,"scale":0.2,"opacity":0},{"t":0.4,"x":180,"y":240,"scale":1.2,"opacity":1},{"t":1,"x":260,"y":80,"scale":0.4,"opacity":0}]},
+  {"kind":"star","color":"#ffd166","size":26,"x":540,"y":180,"glow":true,"ease":"easeInOut",
+   "keys":[{"t":0,"opacity":0,"rotate":0},{"t":0.5,"opacity":1,"rotate":45},{"t":1,"opacity":0,"rotate":90}]},
+  {"kind":"ring","color":"#4fe0ff","size":60,"x":360,"y":480,"ease":"linear",
+   "keys":[{"t":0,"scale":0.2,"opacity":0},{"t":0.6,"scale":1.6,"opacity":0.8},{"t":1,"scale":2.2,"opacity":0}]}
+ ]}
 
 规则：
 - kind 只能是 circle / rect / triangle / star / text / line / ring 之一；text 类型可用 text 字段（不超过 40 字）。
 - ease 只能是 linear / easeIn / easeOut / easeInOut / bounce / elastic 之一。
 - keys 是归一化关键帧，t 从 0 到 1 递增，最多 12 个；可写 x/y(画布坐标)、scale、rotate(度)、opacity(0~1)、color。
 - 颜色必须是 #rgb 或 #rrggbb。duration 1000~20000 毫秒，width/height 360~1080。
-- elements 最多 40 个，用重复几何元素+错开的关键帧时间来表达"雨、星、粒子、波浪"等群体效果。
+- 至少生成 8 个元素；星空、雨、粒子、烟花等群体效果生成 16~28 个，按环形、网格或随机分布铺满画布。
+- 元素 x/y 必须分散在 80~640，禁止全部堆在中心；keys 里要写 x/y 制造位移，不要只改 scale/opacity。
+- 尽量混用至少 3 种 kind（circle / rect / triangle / star / text / line / ring），让画面有层次。
+- 元素错开出场时间（t 不同），用 glow 和不同颜色制造视觉焦点。
 - 不要输出函数、表达式、代码或任何非 JSON 内容。`;
 
 export interface GenResult {
@@ -80,7 +88,7 @@ export async function generateDSL(prompt: string, opts: GenerateOptions = {}): P
         { role: 'system', content: SYSTEM },
         { role: 'user', content: `动画描述：${text}` },
       ],
-      max_completion_tokens: 1536,
+      max_completion_tokens: 2048,
       temperature: 0.4,
       response_format: { type: 'json_object' },
       chat_template_kwargs: { enable_thinking: false },

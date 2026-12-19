@@ -18,12 +18,12 @@
   // routes 出现时必须显式声明 workers_dev，否则下次部署会被推断为 false，静默关掉 workers.dev。
   // 若尚未在控制台 Add Custom Domain，可先注释掉整个 routes 数组再部署，之后按文档第 19 步补上。
   "workers_dev": true,
-  // "routes": [
-  //   {
-  //     "pattern": "aitv.yiweizhihai.fun",
-  //     "custom_domain": true
-  //   }
-  // ],
+  "routes": [
+    {
+      "pattern": "aitv.yiweizhihai.fun",
+      "custom_domain": true
+    }
+  ],
   // Workers AI：无本地模拟，wrangler dev 时推理也会远程执行并计入免费额度。
   // 把 vars.MOCK_AI 设为 "1"（或用 .dev.vars）即可完全离线走模板生成器，不消耗 Neurons。
   "ai": {
