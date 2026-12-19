@@ -15,7 +15,8 @@ const SYSTEM = `你是一位顶尖的创意前端工程师、Motion Designer，�
 - 固定 720x720 舞台：.stage{position:relative;width:720px;height:720px;overflow:hidden}
 - 时长 6 秒、30fps、共 180 帧，由确定性帧进度驱动：
   - 根元素会逐帧设置 CSS 变量 --t（0..1）与 --frame（0..179）；
-  - 也支持内联 <script>：渲染器每帧会调用 window.renderFrame(t, frame)，脚本内可用全局变量 stage（当前舞台的 ShadowRoot，可用 stage.querySelector / stage.getElementById 查询节点）。禁止 requestAnimationFrame、setTimeout、随机数、网络与异步，同一帧必须画出同一画面。
+  - 也支持内联 <script>：脚本在开始时执行一次，渲染器每帧调用 window.renderFrame(t, frame)。脚本内可用 document.getElementById('stage')（返回 .stage 元素）或全局 stage（ShadowRoot）查询/添加节点。粒子初始位置等随机数只允许在初始化阶段生成一次；renderFrame 内禁止使用 Math.random、Date.now、requestAnimationFrame、setTimeout、setInterval，一切只用 frame 计算，同一帧必须画出同一画面。
+  - 禁止依赖 CSS animation / transition 的真实时间播放（渲染是离线逐帧快照，不会按时间推进）；所有运动必须由 --t / --frame / renderFrame 驱动。
 
 【Remotion 式创作方法】
 - 把动画想成“帧函数”：frame 从 0 到 179，一切运动都是 frame 的插值结果。
@@ -26,7 +27,8 @@ const SYSTEM = `你是一位顶尖的创意前端工程师、Motion Designer，�
 - 颜色有主色、辅色、高光色，至少 3 种；画面铺满 720x720，主体随镜头运动，元素分布不要堆在中心。
 - 主体必须贴合提示词：烟花要有升空、爆炸、拖尾、余烬；雨要有远近层、斜向速度、地面涟漪；星空要有闪烁、星云、流星；波浪要有波峰波谷与高光。禁止套同一个圆环模板。
 - 结尾和开头自然循环或收束，像一支可以直接发布的高质量短视频。
-- 大胆发挥你的创造力，不要偷懒，不要写几十个圆点绕中心转的简陋画面。`;
+- 大胆发挥你的创造力，不要偷懒，不要写几十个圆点绕中心转的简陋画面。
+- 如果使用 <script>，请用 document.getElementById('stage') 拿到舞台元素，并在脚本中定义 window.renderFrame = function(t, frame) { ... }，确保第 0 帧和第 180 帧画面完整可见、所有元素在结束时已入场。`;
 
 export interface GenResult {
   anim: AnimCode;

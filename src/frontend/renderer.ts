@@ -3,6 +3,7 @@ import type { AnimCode } from '../shared/dsl.ts';
 
 let host: HTMLDivElement | null = null;
 let shadow: ShadowRoot | null = null;
+let preparedKey = '';
 
 function getHost(): { host: HTMLDivElement; shadow: ShadowRoot } {
   if (!host || !shadow) {
@@ -21,30 +22,111 @@ function htmlToFragment(html: string): string {
   return `${styles}<div class="html-stage-wrap">${doc.body.innerHTML}</div>`;
 }
 
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * 在隔离的舞台环境中执行模型脚本 / renderFrame：
+ * - document.getElementById / querySelector / querySelectorAll 优先查询 ShadowRoot
+ * - 禁用 requestAnimationFrame / setTimeout / setInterval，避免异步更新破坏逐帧确定性
+ * - Math.random 替换为固定种子伪随机，同一帧可复现
+ */
+function runInStageContext<T>(root: ShadowRoot, seed: number, fn: () => T): T {
+  const w = window as unknown as Record<string, any>;
+  const origById = document.getElementById.bind(document);
+  const origQS = document.querySelector.bind(document);
+  const origQSA = document.querySelectorAll.bind(document);
+  const origRAF = w.requestAnimationFrame;
+  const origCAF = w.cancelAnimationFrame;
+  const origST = w.setTimeout;
+  const origSI = w.setInterval;
+  const origRandom = Math.random;
+
+  let s = seed >>> 0;
+  const rng = () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  (document as unknown as Record<string, any>).getElementById = (id: string) =>
+    root.getElementById(id) ?? origById(id);
+  (document as unknown as Record<string, any>).querySelector = (sel: string) =>
+    root.querySelector(sel) ?? origQS(sel);
+  (document as unknown as Record<string, any>).querySelectorAll = (sel: string) => {
+    const found = root.querySelectorAll(sel);
+    return found.length ? found : origQSA(sel);
+  };
+  w.requestAnimationFrame = () => 0;
+  w.cancelAnimationFrame = () => {};
+  w.setTimeout = () => 0;
+  w.setInterval = () => 0;
+  Math.random = rng;
+
+  try {
+    return fn();
+  } finally {
+    (document as unknown as Record<string, any>).getElementById = origById;
+    (document as unknown as Record<string, any>).querySelector = origQS;
+    (document as unknown as Record<string, any>).querySelectorAll = origQSA;
+    w.requestAnimationFrame = origRAF;
+    w.cancelAnimationFrame = origCAF;
+    w.setTimeout = origST;
+    w.setInterval = origSI;
+    Math.random = origRandom;
+  }
+}
+
+/** 注入 HTML 并执行内联脚本一次（保留脚本内部状态，避免每帧重置与随机闪烁） */
+function prepareStage(root: ShadowRoot, anim: AnimCode, key: string): void {
+  preparedKey = key;
+  root.innerHTML = htmlToFragment(anim.code);
+  (window as unknown as { stage?: ShadowRoot }).stage = root;
+  const scripts = Array.from(root.querySelectorAll('script'));
+  if (!scripts.length) return;
+  const seed = hashString(anim.code) ^ 0x9e3779b9;
+  runInStageContext(root, seed, () => {
+    for (const sc of scripts) {
+      const code = sc.textContent ?? '';
+      sc.remove();
+      if (!code.trim()) continue;
+      try {
+        // 用 Function 执行内联脚本（Shadow DOM 中直接插入 script 节点行为不一致）
+        new Function(code).call(window);
+      } catch { /* 单个脚本错误不影响出帧 */ }
+    }
+  });
+}
+
 /** 把模型生成的 HTML 在 --t 时刻渲染到 Canvas。支持 CSS 变量与内联 JS renderFrame(t, frame)。 */
 export async function drawFrame(ctx: CanvasRenderingContext2D, anim: AnimCode, progress: number): Promise<void> {
   try {
     const { host: h, shadow: s } = getHost();
     h.style.width = `${anim.width}px`;
     h.style.height = `${anim.height}px`;
-    s.innerHTML = htmlToFragment(anim.code);
-    // 执行内联脚本（供 Remotion 风格的 JS 帧函数使用），并提供全局 stage（ShadowRoot）
-    (window as unknown as { stage?: ShadowRoot }).stage = s;
-    for (const old of Array.from(s.querySelectorAll('script'))) {
-      const ns = document.createElement('script');
-      const type = old.getAttribute('type');
-      if (type) ns.setAttribute('type', type);
-      ns.textContent = old.textContent ?? '';
-      old.replaceWith(ns);
-    }
+
+    const key = `${anim.width}x${anim.height}:${anim.code}`;
+    if (preparedKey !== key) prepareStage(s, anim, key);
+
     const totalFrames = Math.max(1, Math.round((anim.duration / 1000) * anim.fps));
     const frame = Math.round(progress * totalFrames);
     h.style.setProperty('--t', String(progress));
     h.style.setProperty('--frame', String(frame));
-    const render = (window as unknown as { renderFrame?: (t: number, frame: number) => void }).renderFrame;
-    if (typeof render === 'function') {
-      try { render(progress, frame); } catch { /* 脚本错误不影响出帧 */ }
-    }
+
+    runInStageContext(s, hashString(anim.code), () => {
+      const render = (window as unknown as { renderFrame?: (t: number, frame: number) => void }).renderFrame;
+      if (typeof render === 'function') {
+        try { render(progress, frame); } catch { /* 脚本错误不影响出帧 */ }
+      }
+    });
+
     const canvas = await toCanvas(h, {
       width: anim.width,
       height: anim.height,

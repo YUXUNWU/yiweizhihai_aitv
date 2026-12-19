@@ -8,7 +8,7 @@ export interface VideoResult {
   ext: 'mp4' | 'webm';
 }
 
-const FPS = 12;
+const FPS = 15;
 
 function frameCount(anim: AnimCode): number {
   return Math.max(FPS, Math.round((anim.duration / 1000) * FPS));
