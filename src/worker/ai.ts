@@ -80,8 +80,10 @@ export async function generateDSL(prompt: string, opts: GenerateOptions = {}): P
         { role: 'system', content: SYSTEM },
         { role: 'user', content: `动画描述：${text}` },
       ],
-      max_tokens: 2048,
-      temperature: 0.7,
+      max_completion_tokens: 1536,
+      temperature: 0.4,
+      response_format: { type: 'json_object' },
+      chat_template_kwargs: { enable_thinking: false },
     });
     const txt = modelText(res);
     // 有文本就必须解析出 JSON；仅当模型直接返回 DSL 对象时才走对象分支

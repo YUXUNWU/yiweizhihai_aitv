@@ -29,7 +29,7 @@ npm run dev                        # http://127.0.0.1:8787/
 - **LLM 只产出声明式 JSON（DSL），不产出可执行代码**：前端用 Canvas 2D 解释执行，无 `eval`、无 XSS 注入面；产物可校验、可入库、可 `?s=<id>` 深链复现。
 - **渲染在浏览器**：Canvas 2D 逐帧绘制动画，不吃 Workers 请求、CPU 和 Neurons。
 - **三级降级**：Workers AI 不可用 / 额度耗尽 / 返回非 JSON 时，自动切到离线模板生成器；`MOCK_AI=1`、`?mock=1`、请求头 `x-mock-ai: 1` 均可强制离线。
-- **双入口**：`anim-studio.<子域>.workers.dev` + `anim.yiweizhihai.fun`（国内主入口，与 `game.`、`tcm.` 共用同一 zone）。
+- **双入口**：`anim-studio.<子域>.workers.dev` + `aitv.yiweizhihai.fun`（国内主入口，与 `game.`、`tcm.` 共用同一 zone）。
 
 ## 技术栈
 
