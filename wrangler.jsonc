@@ -4,48 +4,49 @@
   "name": "anim-studio",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-04-07",
-  "compatibility_flags": ["nodejs_compat"],
-
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   // 前端静态资源：由 Cloudflare 边缘直接返回，不消耗 Worker 请求额度
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-
   // 双入口共存：workers.dev 免费域名（备份/海外）+ 国内自有域名新子域（国内主入口）
   // 与 game.yiweizhihai.fun、tcm.yiweizhihai.fun 共用同一 zone，互不干扰。
   // routes 出现时必须显式声明 workers_dev，否则下次部署会被推断为 false，静默关掉 workers.dev。
-  // 若尚未在控制台 Add Custom Domain，可先注释掉整个 routes 数组再部署，之后按文档第 18 步补上。
+  // 若尚未在控制台 Add Custom Domain，可先注释掉整个 routes 数组再部署，之后按文档第 19 步补上。
   "workers_dev": true,
-  "routes": [
-    { "pattern": "anim.yiweizhihai.fun", "custom_domain": true }
-  ],
-
+  // "routes": [
+  //   {
+  //     "pattern": "anim.yiweizhihai.fun",
+  //     "custom_domain": true
+  //   }
+  // ],
   // Workers AI：无本地模拟，wrangler dev 时推理也会远程执行并计入免费额度。
   // 把 vars.MOCK_AI 设为 "1"（或用 .dev.vars）即可完全离线走模板生成器，不消耗 Neurons。
-  "ai": { "binding": "AI" },
-
+  "ai": {
+    "binding": "AI"
+  },
   "vars": {
     "MOCK_AI": "0"
   },
-
   // database_id 必须先执行 npm run d1:create 后替换（见部署操作文档第 14 步）
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "anim-db",
-      "database_id": "00000000-0000-0000-0000-000000000000"
-    }
-  ],
-
-  // 成片 WebM 对象存储；先执行 npm run r2:create
-  "r2_buckets": [
+      "database_id": "fee91e51-eab4-4083-aa3a-034ef0ea9857"
+    },
     {
-      "binding": "VIDEOS",
-      "bucket_name": "anim-videos"
+      "binding": "anim_db",
+      "database_name": "anim-db",
+      "database_id": "fee91e51-eab4-4083-aa3a-034ef0ea9857",
+      "remote": true
     }
   ],
-
-  "observability": { "enabled": true }
+  "observability": {
+    "enabled": true
+  }
 }

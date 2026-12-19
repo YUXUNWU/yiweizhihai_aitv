@@ -2,7 +2,7 @@
   "name": "anim-studio-cloudflare",
   "version": "1.0.0",
   "private": true,
-  "description": "一句话生成编程动画：Cloudflare Workers AI 出 DSL + Canvas 渲染 + WebM 导出 + D1/R2 存作品，全 Cloudflare 免费层方案",
+  "description": "一句话生成编程动画：Cloudflare Workers AI 出 DSL + Canvas 渲染 + D1 存作品，全 Cloudflare 免费层方案",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -13,8 +13,7 @@
     "check": "tsc --noEmit",
     "d1:create": "wrangler d1 create anim-db",
     "d1:local": "wrangler d1 migrations apply anim-db --local",
-    "d1:remote": "wrangler d1 migrations apply anim-db --remote",
-    "r2:create": "wrangler r2 bucket create anim-videos"
+    "d1:remote": "wrangler d1 migrations apply anim-db --remote"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",

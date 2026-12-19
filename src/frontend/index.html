@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0b1020">
-<meta name="description" content="一句话生成编程动画：AI 生成动画 DSL，Canvas 实时渲染，一键导出 WebM">
+<meta name="description" content="一句话生成编程动画：AI 生成动画 DSL，Canvas 实时渲染，扫码分享">
 <title>动画 DSL Studio · 一句话生成编程动画</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -25,10 +25,8 @@
     <div class="ctrls">
       <button id="play" class="btn primary">暂停</button>
       <button id="reset" class="btn">重播</button>
-      <button id="export" class="btn">导出 WebM</button>
       <button id="share" class="btn">扫码分享</button>
     </div>
-    <div id="recbar" class="recbar" hidden><span class="rec-dot"></span><span id="recmsg">录制中…</span><div class="rec-track"><div id="recfill"></div></div></div>
   </section>
 
   <section class="card">
@@ -47,19 +45,13 @@
     <div id="dslbox" class="dslbox" hidden></div>
   </section>
 
-  <section id="videosec" class="card" hidden>
-    <div class="card-h"><h2>导出的成片</h2><span class="muted">存于 R2</span></div>
-    <video id="video" controls playsinline loop></video>
-    <a id="download" class="btn" download="animation.webm">下载 WebM</a>
-  </section>
-
   <section class="card">
     <div class="card-h"><h2>作品画廊</h2><button id="refresh" class="link">刷新</button></div>
     <div class="tabs"><button data-tab="all" class="tab on">最近</button><button data-tab="mine" class="tab">我的</button></div>
     <div id="gallery" class="gallery muted">加载中…</div>
   </section>
 
-  <p class="foot">Workers · Workers AI · D1 · R2 · Workers Static Assets｜全 Cloudflare 免费层驱动</p>
+  <p class="foot">Workers · Workers AI · D1 · Workers Static Assets｜全 Cloudflare 免费层驱动</p>
 </main>
 
 <div id="modal" class="modal" hidden>

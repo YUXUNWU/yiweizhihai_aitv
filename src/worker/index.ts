@@ -1,13 +1,12 @@
 import { INSPIRATIONS } from '../shared/mock.ts';
 import { generateDSL, MODEL } from './ai.ts';
-import { getScript, getVideo, incPlay, listScripts, listVideos, saveScript, saveVideo } from './db.ts';
+import { getScript, incPlay, listScripts, saveScript } from './db.ts';
 import type { Env } from './env.ts';
 
-const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 免费层友好上限，防滥用
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, x-script-id, x-duration-ms, x-mock-ai',
+  'Access-Control-Allow-Headers': 'Content-Type, x-mock-ai',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -67,53 +66,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     });
   }
 
-  // 画廊：最近脚本 + 最近成片
+  // 画廊：最近脚本
   if (path === '/api/gallery' && method === 'GET') {
     const limit = Number(url.searchParams.get('limit') ?? 20);
-    const [scripts, videos] = await Promise.all([listScripts(env.DB, limit), listVideos(env.DB, limit)]);
-    return json({ ok: true, scripts, videos: videos.map((v) => ({ ...v, url: `/api/video/${v.id}` })) });
-  }
-
-  // 上传浏览器录制的 WebM 成片到 R2
-  if (path === '/api/export' && method === 'POST') {
-    const scriptId = request.headers.get('x-script-id') ?? '';
-    const durationMs = Math.min(20000, Math.max(0, Number(request.headers.get('x-duration-ms') ?? 0)));
-    if (!/^[a-z0-9]{6,24}$/i.test(scriptId)) return err('缺少合法的 x-script-id');
-    const script = await getScript(env.DB, scriptId);
-    if (!script) return err('对应作品不存在', 404);
-    const buf = await request.arrayBuffer();
-    if (!buf.byteLength) return err('视频数据为空');
-    if (buf.byteLength > MAX_VIDEO_BYTES) return err('视频超过 20MB 上限', 413);
-    const id = newId();
-    const key = `videos/${id}.webm`;
-    await env.VIDEOS.put(key, buf, { httpMetadata: { contentType: 'video/webm' } });
-    await saveVideo(env.DB, { id, script_id: scriptId, r2_key: key, size: buf.byteLength, duration_ms: durationMs });
-    return json({ ok: true, id, url: `/api/video/${id}`, size: buf.byteLength });
-  }
-
-  // 成片元信息
-  const metaMatch = path.match(/^\/api\/video\/([a-z0-9]{6,24})\/meta$/i);
-  if (metaMatch && method === 'GET') {
-    const row = await getVideo(env.DB, metaMatch[1]);
-    if (!row) return err('成片不存在', 404);
-    return json({ ok: true, ...row, url: `/api/video/${row.id}` });
-  }
-
-  // 成片流（R2 直出）
-  const videoMatch = path.match(/^\/api\/video\/([a-z0-9]{6,24})$/i);
-  if (videoMatch && method === 'GET') {
-    const row = await getVideo(env.DB, videoMatch[1]);
-    if (!row) return err('成片不存在', 404);
-    const obj = await env.VIDEOS.get(row.r2_key);
-    if (!obj) return err('对象已丢失', 404);
-    return new Response(obj.body as ReadableStream, {
-      headers: {
-        'content-type': 'video/webm',
-        'content-length': String(obj.size),
-        'cache-control': 'public, max-age=86400',
-        ...CORS,
-      },
-    });
+    const scripts = await listScripts(env.DB, limit);
+    return json({ ok: true, scripts });
   }
 
   return err('接口不存在', 404);

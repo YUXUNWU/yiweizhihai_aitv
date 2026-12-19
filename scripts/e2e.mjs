@@ -1,5 +1,5 @@
-// 端到端模拟：内存 Mock D1 + Mock R2 + Mock AI binding 跑 Worker 全部 API 路由
-// 覆盖 生成(AI/mock/降级) / 深链读取 / 画廊 / WebM 上传与回放 / 参数校验 / CORS / 静态兜底 / 500
+// 端到端模拟：内存 Mock D1 + Mock AI binding 跑 Worker 全部 API 路由
+// 覆盖 生成(AI/mock/降级) / 深链读取 / 画廊 / 参数校验 / CORS / 静态兜底 / 500
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
 /* ---------------- 内存 D1 ---------------- */
-const rows = { scripts: [], videos: [] };
+const rows = { scripts: [] };
 let broken = false;
 class Stmt {
   constructor(sql) { this.sql = sql; this.args = []; }
@@ -47,8 +47,6 @@ function select(sql, args) {
     return [...rows.scripts].sort((a, b) => b.created_at - a.created_at).slice(0, args[0])
       .map(({ dsl_json, neurons, ...r }) => ({ ...r }));
   }
-  if (sql.includes('SELECT * FROM videos WHERE id')) return rows.videos.filter((r) => r.id === args[0]).map((r) => ({ ...r }));
-  if (sql.includes('FROM videos ORDER BY created_at DESC LIMIT')) return [...rows.videos].sort((a, b) => b.created_at - a.created_at).slice(0, args[0]).map((r) => ({ ...r }));
   return [];
 }
 function write(sql, args) {
@@ -59,27 +57,9 @@ function write(sql, args) {
   } else if (sql.includes('UPDATE scripts SET play_count')) {
     const r = rows.scripts.find((x) => x.id === args[0]);
     if (r) r.play_count++;
-  } else if (sql.includes('INSERT INTO videos')) {
-    const [id, script_id, r2_key, size, duration_ms, created_at] = args;
-    rows.videos.push({ id, script_id, r2_key, size, duration_ms, created_at });
   }
 }
 const db = { prepare(sql) { return new Stmt(sql); } };
-
-/* ---------------- 内存 R2 ---------------- */
-const objects = new Map();
-let lastPutOptions = null;
-const r2 = {
-  async put(key, buf, opts) {
-    lastPutOptions = opts;
-    objects.set(key, new Uint8Array(buf));
-    return {};
-  },
-  async get(key) {
-    const b = objects.get(key);
-    return b ? { body: b, size: b.byteLength } : null;
-  },
-};
 
 /* ---------------- Mock AI binding ---------------- */
 let aiMode = 'ok';
@@ -104,7 +84,7 @@ const ai = {
 let assetCalls = 0;
 const assets = { async fetch() { assetCalls++; return new Response('<!doctype html><title>动画 DSL Studio</title>', { headers: { 'content-type': 'text/html' } }); } };
 
-const env = { DB: db, VIDEOS: r2, AI: ai, ASSETS: assets, MOCK_AI: '0' };
+const env = { DB: db, AI: ai, ASSETS: assets, MOCK_AI: '0' };
 const call = (pathname, init, e = env) => worker.fetch(new Request(`https://anim.example.com${pathname}`, init), e);
 const postJSON = (body, headers = {}) => ({ method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
@@ -150,7 +130,7 @@ r = await call('/api/gallery'); j = await r.json();
 eq(j.scripts.length, 1, '画廊含 1 个脚本');
 eq(j.scripts[0].id, firstId, '画廊脚本 id 正确');
 ok(!('dsl_json' in j.scripts[0]), '画廊不返回大字段 dsl_json');
-eq(j.videos.length, 0, '画廊初始无成片');
+ok(!('videos' in j), '画廊不再返回 videos 字段');
 eq((await call('/api/gallery?limit=0').then((x) => x.json())).scripts.length, 1, 'limit 下限被夹紧到 1');
 
 /* ---------------- 生成：mock / 降级 / 异常 ---------------- */
@@ -195,49 +175,13 @@ r = await call('/api/generate', postJSON({ prompt: injection, mock: true })); j 
 eq(rows.scripts.find((s) => s.id === j.id).prompt, injection, '特殊字符提示词原样参数化入库');
 eq(rows.scripts.length >= 8, true, '多次生成均已入库');
 
-/* ---------------- WebM 上传与回放 ---------------- */
-const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5]); // 伪 EBML 头
-r = await call('/api/export', {
-  method: 'POST',
-  headers: { 'content-type': 'video/webm', 'x-script-id': firstId, 'x-duration-ms': '99999' },
-  body: bytes,
-});
-eq(r.status, 200, '导出上传 200');
-j = await r.json();
-eq(j.ok, true, '导出 ok');
-eq(j.size, bytes.length, '导出尺寸正确');
-ok(j.url.startsWith('/api/video/'), '导出返回播放 URL');
-eq(rows.videos.length, 1, '成片元数据入库');
-eq(rows.videos[0].script_id, firstId, '成片关联脚本');
-eq(rows.videos[0].duration_ms, 20000, 'duration 被夹紧到 20000');
-ok(rows.videos[0].r2_key.startsWith('videos/'), 'R2 key 目录规范');
-eq(lastPutOptions.httpMetadata.contentType, 'video/webm', 'R2 对象 content-type');
-eq(objects.get(rows.videos[0].r2_key).byteLength, bytes.length, 'R2 中确有对象');
-const videoId = j.id;
-
-r = await call(`/api/video/${videoId}`);
-eq(r.status, 200, '成片流 200');
-eq(r.headers.get('content-type'), 'video/webm', '成片 mime');
-eq(r.headers.get('content-length'), String(bytes.length), '成片 content-length');
-eq(new Uint8Array(await r.arrayBuffer()).join(','), bytes.join(','), '成片字节一致');
-r = await call(`/api/video/${videoId}/meta`); j = await r.json();
-eq(j.id, videoId, '成片元信息 id');
-eq(j.size, bytes.length, '成片元信息尺寸');
-ok(j.url.includes(videoId), '成片元信息含 url');
-eq((await call('/api/video/nonexistent1')).status, 404, '不存在成片 404');
-eq((await call('/api/video/nonexistent1/meta')).status, 404, '不存在成片 meta 404');
+/* ---------------- 已移除的导出 / 视频路由 ---------------- */
+eq((await call('/api/export', { method: 'POST' })).status, 404, '导出路由已移除');
+eq((await call('/api/video/abcdef000000')).status, 404, '视频路由已移除');
+eq((await call('/api/video/abcdef000000/meta')).status, 404, '视频元信息路由已移除');
 
 r = await call('/api/gallery'); j = await r.json();
-eq(j.videos.length, 1, '画廊返回成片');
-ok(j.videos[0].url.includes(videoId), '画廊成片带播放 url');
 ok(j.scripts.length <= 20, '画廊脚本不超过默认上限');
-
-/* ---------------- 导出参数校验 ---------------- */
-eq((await call('/api/export', { method: 'POST', body: bytes })).status, 400, '缺 x-script-id 400');
-eq((await call('/api/export', { method: 'POST', headers: { 'x-script-id': 'zzzzzzzzzzzz' }, body: bytes })).status, 404, '不存在脚本 404');
-eq((await call('/api/export', { method: 'POST', headers: { 'x-script-id': firstId }, body: new Uint8Array(0) })).status, 400, '空 body 400');
-eq((await call('/api/export', { method: 'POST', headers: { 'x-script-id': firstId }, body: new Uint8Array(20 * 1024 * 1024 + 1) })).status, 413, '超 20MB 413');
-eq(rows.videos.length, 1, '失败上传不写入成片记录');
 
 /* ---------------- 路由 / CORS / 静态兜底 / 500 ---------------- */
 eq((await call('/api/no-such-route')).status, 404, '未知 API 404');

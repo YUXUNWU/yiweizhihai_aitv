@@ -1,8 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { LIMITS, frameTime, type AnimDSL } from '../shared/dsl.ts';
 import { INSPIRATIONS, mockDSL } from '../shared/mock.ts';
-import { gallery, generate, getScript, health, inspirations, uploadVideo, type GenResp } from './net.ts';
-import { recordAnimation, supportedMime } from './recorder.ts';
+import { gallery, generate, getScript, health, inspirations, type GenResp } from './net.ts';
 import { drawFrame, Player } from './renderer.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -70,7 +69,6 @@ function setCurrent(c: Current, autoplay = true): void {
   box.textContent = JSON.stringify(d, null, 2);
   box.hidden = true;
   $<HTMLInputElement>('prompt').value = c.prompt || $<HTMLInputElement>('prompt').value;
-  $('export').textContent = '导出 WebM';
   if (autoplay) { player.reset(); player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; }
   else drawFrame(ctx, d, 0);
 }
@@ -141,59 +139,8 @@ async function loadGallery(): Promise<void> {
       });
       box.appendChild(item);
     }
-    if (g.videos.length) {
-      const v = g.videos[0];
-      const item = document.createElement('div');
-      item.className = 'gitem';
-      const txt = document.createElement('div'); txt.className = 'g-txt';
-      const t = document.createElement('div'); t.className = 'g-t'; t.textContent = `最近成片 · ${(v.size / 1024).toFixed(0)} KB`;
-      const sub = document.createElement('div'); sub.className = 'g-s'; sub.textContent = '点开在下方播放器中查看';
-      txt.appendChild(t); txt.appendChild(sub);
-      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'WebM';
-      item.appendChild(txt); item.appendChild(tag);
-      item.addEventListener('click', () => showVideo(v.url));
-      box.appendChild(item);
-    }
   } catch {
     box.textContent = '画廊暂不可用';
-  }
-}
-
-function showVideo(url: string): void {
-  const sec = $('videosec');
-  $<HTMLVideoElement>('video').src = url;
-  $<HTMLAnchorElement>('download').href = url;
-  sec.hidden = false;
-  sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
-/* ------------------------------ 导出 ------------------------------ */
-
-async function doExport(): Promise<void> {
-  if (!current) return;
-  if (!current.id) { toast('请先点「生成动画」把作品存入 D1，再导出成片'); return; }
-  if (!supportedMime()) { toast('当前浏览器不支持 WebM 录制，请用安卓 Chrome 或桌面 Chrome'); return; }
-  const btn = $<HTMLButtonElement>('export');
-  btn.disabled = true;
-  player.pause(); $<HTMLButtonElement>('play').textContent = '播放';
-  $('recbar').hidden = false;
-  $('recmsg').textContent = '录制中…';
-  try {
-    const blob = await recordAnimation(canvas, current.dsl, (p) => {
-      $<HTMLElement>('recfill').style.width = `${Math.round(p * 100)}%`;
-      $<HTMLInputElement>('seek').value = String(Math.round(p * 1000));
-    });
-    $('recmsg').textContent = `上传中… ${(blob.size / 1024).toFixed(0)} KB`;
-    const r = await uploadVideo(blob, current.id, current.dsl.duration);
-    showVideo(r.url);
-    toast(`成片已存入 R2：${(r.size / 1024).toFixed(0)} KB`);
-    await loadGallery();
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '导出失败');
-  } finally {
-    $('recbar').hidden = true;
-    btn.disabled = false;
-    player.reset(); player.play(); $<HTMLButtonElement>('play').textContent = '暂停';
   }
 }
 
@@ -232,7 +179,6 @@ async function copyLink(): Promise<void> {
 /* ------------------------------ 事件绑定 ------------------------------ */
 
 $('gen').addEventListener('click', () => void doGenerate());
-$('export').addEventListener('click', () => void doExport());
 $('share').addEventListener('click', openShare);
 $('close').addEventListener('click', () => { $('modal').hidden = true; });
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
