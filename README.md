@@ -1,11 +1,12 @@
 # 动画 HTML Studio
 
-**一句话生成视频动画**。移动端 H5，免注册登录；让 Cloudflare Workers Free 计划可用的 gpt-oss-120b 直接写一份完整 HTML 动画，前端逐帧渲染并录制成 WebM 视频。
+**一句话生成视频动画**。移动端 H5，界面仿 DeepSeek 对话式布局，免注册登录；让 Cloudflare Workers Free 计划可用的 gpt-oss-120b 直接写一份完整 HTML 动画，前端逐帧渲染并直接输出 MP4 文件。
 
 ```
 用户说一句 → gpt-oss-120b 写 HTML/CSS/SVG 动画
            → html-to-image 逐帧渲染到 Canvas
-           → MediaRecorder 录成 WebM
+           → WebCodecs H.264 + mp4-muxer 编码为 MP4
+           → 对话气泡下方给出可下载的 MP4 文件卡片
 ```
 
 ## 快速开始
@@ -29,7 +30,8 @@ npm run dev:remote                 # 本地连真实 AI（需能访问 workers.d
 
 - **HTML 即视频**：不再用受限 DSL 或 Canvas 小函数。模型输出一份自包含 HTML 文档，CSS/SVG/滤镜/混合模式随便用，画面上限就是模型的创作能力。
 - **不限制模型调用**：`reasoning_effort: low`、8192 completion tokens、temperature 0.8（gpt-oss 开启中/高 reasoning 会耗尽预算只输出思考，low 才能稳定在 20 秒内出完整 HTML），不做代码黑名单，不做 JSON 包装。
-- **逐帧渲染**：HTML 由 `--t`（0..1）驱动，前端用 `html-to-image` 把每一帧渲染到 Canvas，再以 12fps 录制成 WebM。
+- **对话式 H5**：仿 DeepSeek 极简聊天界面，用户只发一句话，AI 回复中直接给出生成好的 MP4 文件卡片，无预览/分享/时间轴等冗余界面。
+- **逐帧渲染**：HTML 由 `--t`（0..1）驱动，前端用 `html-to-image` 把每一帧渲染到 Canvas，再以 12fps 离线逐帧编码为 MP4（WebCodecs H.264 + mp4-muxer）。
 - **三级降级**：AI 不可用、额度耗尽或返回无效 HTML 时，自动切到 8 套离线 HTML 模板。`?mock=1`、`.dev.vars` 的 `MOCK_AI=1`、请求头 `x-mock-ai: 1` 均可强制离线。
 - **双入口**：`anim-studio.<子域>.workers.dev` + `aitv.yiweizhihai.fun`（国内主入口）。
 
@@ -37,8 +39,8 @@ npm run dev:remote                 # 本地连真实 AI（需能访问 workers.d
 
 | 层 | 选型 |
 |---|---|
-| 前端 | 原生 TypeScript + Canvas 2D + esbuild（IIFE），`qrcode-generator` 本地二维码 |
-| 渲染/录制 | `html-to-image` 逐帧栅格化 + `MediaRecorder` 本地 WebM 录制 |
+| 前端 | 原生 TypeScript + esbuild（IIFE），仿 DeepSeek 移动端对话 H5 |
+| 渲染/编码 | `html-to-image` 逐帧栅格化 + `WebCodecs H.264` + `mp4-muxer` 本地生成 MP4 |
 | 后端 | 单个 Cloudflare Worker + Workers Static Assets + Workers AI binding |
 | 模型 | `@cf/openai/gpt-oss-120b`（Workers Free 计划实测可用，单次约 20s） |
 | 数据库 | D1：`scripts` 表存 HTML 原文，参数化查询 |

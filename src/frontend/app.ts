@@ -1,165 +1,226 @@
-import qrcode from 'qrcode-generator';
 import { LIMITS, type AnimCode } from '../shared/dsl.ts';
-import { mockCode } from '../shared/mock.ts';
-import { generate, getScript, type GenResp } from './net.ts';
-import { Player } from './renderer.ts';
-import { recordHtmlVideo } from './recorder.ts';
+import { mockCode, INSPIRATIONS } from '../shared/mock.ts';
+import { generate, getScript } from './net.ts';
+import { recordHtmlVideo, type VideoResult } from './recorder.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const canvas = $<HTMLCanvasElement>('stage');
-const ctx = canvas.getContext('2d')!;
+const chat = $('chat');
+const welcome = $('welcome');
+const messages = $('messages');
+const promptBox = $<HTMLTextAreaElement>('prompt');
+const sendBtn = $<HTMLButtonElement>('gen');
 
-interface Current { id: string | null; anim: AnimCode; source: string; note: string; prompt: string }
-let current: Current | null = null;
-let toastTimer = 0;
+const AVATAR_SVG = '<svg viewBox="0 0 48 48" fill="none"><path d="M24 6c2.2 9.1 5.9 13.2 15 15.5-9.1 2.3-12.8 6.4-15 15.5-2.2-9.1-5.9-13.2-15-15.5C18.1 19.2 21.8 15.1 24 6Z" fill="#fff"/><circle cx="36.5" cy="36.5" r="3.5" fill="#fff" fill-opacity=".9"/></svg>';
+const FILE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg>';
 
-function toast(msg: string, ms = 2600): void {
-  const t = $('toast');
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { t.hidden = true; }, ms);
+let busy = false;
+const objectUrls: string[] = [];
+
+function scrollBottom(): void {
+  chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' });
 }
 
-const player = new Player(ctx, () => current!.anim, () => {});
-
-function resizeCanvas(): void {
-  const d = current?.anim;
-  if (!d) return;
-  if (canvas.width !== d.width) canvas.width = d.width;
-  if (canvas.height !== d.height) canvas.height = d.height;
-  canvas.style.aspectRatio = `${d.width} / ${d.height}`;
+function autoGrow(): void {
+  promptBox.style.height = 'auto';
+  promptBox.style.height = `${Math.min(promptBox.scrollHeight, 120)}px`;
 }
 
-function setCurrent(c: Current, autoplay = true): void {
-  current = c;
-  resizeCanvas();
-  $<HTMLTextAreaElement>('prompt').value = c.prompt || $<HTMLTextAreaElement>('prompt').value;
-  if (autoplay) {
-    player.reset();
-    player.play();
-    $<HTMLButtonElement>('play').textContent = '暂停';
+function setBusy(v: boolean): void {
+  busy = v;
+  sendBtn.disabled = v;
+}
+
+function hideWelcome(): void {
+  welcome.hidden = true;
+}
+
+function addUserMessage(text: string): void {
+  const el = document.createElement('div');
+  el.className = 'msg user';
+  el.textContent = text;
+  messages.appendChild(el);
+  scrollBottom();
+}
+
+function addAssistant(): HTMLElement {
+  const root = document.createElement('div');
+  root.className = 'msg assistant';
+  root.innerHTML = `<div class="avatar" aria-hidden="true">${AVATAR_SVG}</div><div class="body"></div>`;
+  messages.appendChild(root);
+  const body = root.querySelector('.body') as HTMLElement;
+  scrollBottom();
+  return body;
+}
+
+function showLoading(body: HTMLElement, text: string): HTMLElement {
+  body.innerHTML = '<div class="loading"><span class="dots"><i></i><i></i><i></i></span><span class="loading-text"></span></div>';
+  const label = body.querySelector('.loading-text') as HTMLElement;
+  label.textContent = text;
+  return label;
+}
+
+function humanSize(bytes: number): string {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function safeFileName(name: string, ext: string): string {
+  const clean = name.replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 24) || '动画';
+  return `${clean}.${ext}`;
+}
+
+function makeFileCard(result: VideoResult, anim: AnimCode): HTMLElement {
+  const url = URL.createObjectURL(result.blob);
+  objectUrls.push(url);
+  const a = document.createElement('a');
+  a.className = 'file-card';
+  a.href = url;
+  a.download = safeFileName(anim.title || '动画', result.ext);
+  a.innerHTML = `<span class="file-icon" aria-hidden="true">${FILE_SVG}</span><span class="file-info"><span class="file-name"></span><span class="file-meta"></span></span><span class="file-dl">下载</span>`;
+  (a.querySelector('.file-name') as HTMLElement).textContent = a.download;
+  (a.querySelector('.file-meta') as HTMLElement).textContent =
+    `${result.ext.toUpperCase()} · ${(anim.duration / 1000).toFixed(1)}s · ${anim.width}×${anim.height} · ${humanSize(result.blob.size)}`;
+  return a;
+}
+
+async function renderVideo(body: HTMLElement, anim: AnimCode, reply: string, loadingText: string): Promise<void> {
+  const label = showLoading(body, loadingText);
+  try {
+    const result = await recordHtmlVideo(anim, (p) => {
+      label.textContent = `正在渲染视频 ${Math.round(p * 100)}%`;
+    });
+    body.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'reply-text';
+    p.textContent = reply;
+    body.appendChild(p);
+    body.appendChild(makeFileCard(result, anim));
+  } catch (e) {
+    body.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'reply-text err';
+    p.textContent = `视频生成失败：${e instanceof Error ? e.message : String(e)}`;
+    body.appendChild(p);
   }
+  scrollBottom();
 }
 
-/* ------------------------------ 生成 / 载入 ------------------------------ */
+/* ------------------------------ 生成 ------------------------------ */
 
 async function doGenerate(): Promise<void> {
-  const prompt = $<HTMLTextAreaElement>('prompt').value.trim().slice(0, LIMITS.maxPromptLen);
+  if (busy) return;
+  const text = promptBox.value.trim().slice(0, LIMITS.maxPromptLen);
+  if (!text) return;
+
+  setBusy(true);
+  promptBox.value = '';
+  autoGrow();
+  hideWelcome();
+  addUserMessage(text);
+  const body = addAssistant();
+  const label = showLoading(body, '正在生成动画…');
+
   const mock = new URLSearchParams(location.search).get('mock') === '1';
-  const btn = $<HTMLButtonElement>('gen');
-  btn.disabled = true;
-  btn.textContent = '…';
+  let anim: AnimCode;
+  let reply: string;
   try {
-    const r: GenResp = await generate(prompt, mock);
-    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: r.note, prompt });
-    toast(r.source === 'ai' ? '已生成' : r.note);
-    history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
+    const r = await generate(text, mock);
+    anim = r.anim;
+    reply = r.source === 'ai' ? '已为你生成动画视频：' : `AI 暂不可用，已用内置模板生成：`;
+    if (r.id) history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
   } catch (e) {
-    const anim = mockCode(prompt || '几何体旋转起舞');
-    setCurrent({ id: null, anim, source: 'mock', note: '接口不可用，已用内置模板', prompt });
-    toast(e instanceof Error ? e.message : '生成失败，已用内置模板');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '↑';
+    anim = mockCode(text);
+    reply = `接口不可用（${e instanceof Error ? e.message : String(e)}），已用内置模板生成：`;
   }
+
+  label.textContent = '正在渲染视频 0%';
+  try {
+    const result = await recordHtmlVideo(anim, (p) => {
+      label.textContent = `正在渲染视频 ${Math.round(p * 100)}%`;
+    });
+    body.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'reply-text';
+    p.textContent = reply;
+    body.appendChild(p);
+    body.appendChild(makeFileCard(result, anim));
+  } catch (e) {
+    body.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'reply-text err';
+    p.textContent = `视频生成失败：${e instanceof Error ? e.message : String(e)}`;
+    body.appendChild(p);
+  }
+  scrollBottom();
+  setBusy(false);
 }
+
+/* ------------------------------ 深链载入 ------------------------------ */
 
 async function loadScript(id: string): Promise<void> {
   try {
     const r = await getScript(id);
-    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: '', prompt: r.prompt });
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '作品加载失败');
-    bootLocal();
-  }
-}
-
-function bootLocal(): void {
-  setCurrent({ id: null, anim: mockCode('几何体旋转起舞'), source: 'mock', note: '首屏预览', prompt: '' });
-}
-
-async function doExport(): Promise<void> {
-  if (!current) return;
-  const btn = $<HTMLButtonElement>('export');
-  btn.disabled = true;
-  try {
-    toast('正在逐帧录制视频…');
-    const blob = await recordHtmlVideo(current.anim, (p) => {
-      btn.textContent = `录制 ${Math.round(p * 100)}%`;
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `anim-${current.id ?? 'preview'}.webm`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast('视频已导出');
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '录制失败');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '导出';
-  }
-}
-
-/* ------------------------------ 分享 ------------------------------ */
-
-function shareUrl(): string {
-  const origin = location.origin + location.pathname;
-  return current?.id ? `${origin}?s=${current.id}` : origin;
-}
-
-function openShare(): void {
-  const url = shareUrl();
-  try {
-    const qr = qrcode(0, 'M');
-    qr.addData(url);
-    qr.make();
-    $<HTMLImageElement>('qr').src = qr.createDataURL(5, 2);
-  } catch { toast('二维码生成失败'); return; }
-  $('shareurl').textContent = url;
-  $('modal').hidden = false;
-}
-
-async function copyLink(): Promise<void> {
-  const url = shareUrl();
-  try {
-    await navigator.clipboard.writeText(url);
+    hideWelcome();
+    addUserMessage(r.prompt || '已保存的作品');
+    const body = addAssistant();
+    const reply = r.source === 'ai' ? '已为你生成动画视频：' : '已用内置模板生成：';
+    await renderVideo(body, r.anim, reply, '正在渲染视频 0%');
   } catch {
-    const ta = document.createElement('textarea');
-    ta.value = url; document.body.appendChild(ta); ta.select();
-    document.execCommand('copy'); ta.remove();
+    /* 加载失败回到欢迎页 */
   }
-  toast('链接已复制');
+}
+
+/* ------------------------------ 新对话 ------------------------------ */
+
+function newChat(): void {
+  if (busy) return;
+  messages.innerHTML = '';
+  welcome.hidden = false;
+  promptBox.value = '';
+  autoGrow();
+  objectUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+  history.replaceState(null, '', location.pathname);
+  promptBox.focus();
 }
 
 /* ------------------------------ 事件绑定 ------------------------------ */
 
-$('gen').addEventListener('click', () => void doGenerate());
-$('share').addEventListener('click', openShare);
-$('close').addEventListener('click', () => { $('modal').hidden = true; });
-$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
-$('copy').addEventListener('click', () => void copyLink());
-$('export').addEventListener('click', () => void doExport());
-$('play').addEventListener('click', () => {
-  if (player.playing) { player.pause(); $<HTMLButtonElement>('play').textContent = '播放'; }
-  else { player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; }
-});
-$<HTMLTextAreaElement>('prompt').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+sendBtn.addEventListener('click', () => void doGenerate());
+$('newchat').addEventListener('click', newChat);
+promptBox.addEventListener('input', autoGrow);
+promptBox.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     void doGenerate();
   }
 });
 
-async function boot(): Promise<void> {
-  const params = new URLSearchParams(location.search);
-  if (params.get('p')) $<HTMLTextAreaElement>('prompt').value = (params.get('p') ?? '').slice(0, LIMITS.maxPromptLen);
+function buildSuggestions(): void {
+  const box = $('suggestions');
+  const picks = INSPIRATIONS.slice(0, 4);
+  for (const text of picks) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      promptBox.value = text;
+      autoGrow();
+      promptBox.focus();
+    });
+    box.appendChild(b);
+  }
+}
 
+async function boot(): Promise<void> {
+  buildSuggestions();
+  const params = new URLSearchParams(location.search);
   const sid = params.get('s');
   if (sid && /^[a-z0-9]{6,24}$/i.test(sid)) await loadScript(sid);
-  else bootLocal();
+  else if (params.get('p')) {
+    promptBox.value = (params.get('p') ?? '').slice(0, LIMITS.maxPromptLen);
+    autoGrow();
+  }
 }
 
 void boot();

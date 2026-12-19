@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "html-to-image": "^1.11.13",
-    "qrcode-generator": "^1.4.4"
+    "mp4-muxer": "^5.2.2"
   },
   "engines": {
     "node": ">=20"
