@@ -1,10 +1,43 @@
+import { toCanvas } from 'html-to-image';
 import type { AnimCode } from '../shared/dsl.ts';
-import { drawCode } from './codeRunner.ts';
 
-/** 在沙箱里执行模型生成的 draw(ctx, t, W, H) 绘制一帧。 */
+let host: HTMLDivElement | null = null;
+let shadow: ShadowRoot | null = null;
+
+function getHost(): { host: HTMLDivElement; shadow: ShadowRoot } {
+  if (!host || !shadow) {
+    host = document.createElement('div');
+    host.id = 'anim-html-host';
+    host.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:720px;pointer-events:none;z-index:-1;';
+    shadow = host.attachShadow({ mode: 'open' });
+    document.body.appendChild(host);
+  }
+  return { host, shadow };
+}
+
+function htmlToFragment(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const styles = Array.from(doc.querySelectorAll('style')).map((s) => s.outerHTML).join('');
+  return `${styles}<div class="html-stage-wrap">${doc.body.innerHTML}</div>`;
+}
+
+/** 把模型生成的 HTML 在 --t 时刻渲染到 Canvas。 */
 export async function drawFrame(ctx: CanvasRenderingContext2D, anim: AnimCode, progress: number): Promise<void> {
   try {
-    await drawCode(anim.code, ctx, progress, anim.width, anim.height);
+    const { host: h, shadow: s } = getHost();
+    h.style.width = `${anim.width}px`;
+    h.style.height = `${anim.height}px`;
+    s.innerHTML = htmlToFragment(anim.code);
+    h.style.setProperty('--t', String(progress));
+    const canvas = await toCanvas(h, {
+      width: anim.width,
+      height: anim.height,
+      pixelRatio: 1,
+      cacheBust: true,
+      skipFonts: true,
+    });
+    ctx.clearRect(0, 0, anim.width, anim.height);
+    ctx.drawImage(canvas, 0, 0);
   } catch (e) {
     drawError(ctx, anim, e instanceof Error ? e.message : String(e));
   }
@@ -12,36 +45,24 @@ export async function drawFrame(ctx: CanvasRenderingContext2D, anim: AnimCode, p
 
 function drawError(ctx: CanvasRenderingContext2D, anim: AnimCode, reason: string): void {
   const { width: W, height: H } = anim;
-  const bg = anim.background;
-  if (typeof bg === 'string') {
-    ctx.fillStyle = bg;
-  } else {
-    const a = (bg.angle * Math.PI) / 180;
-    const r = Math.max(W, H) / 2;
-    const g = ctx.createLinearGradient(W / 2 - Math.cos(a) * r, H / 2 - Math.sin(a) * r, W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
-    g.addColorStop(0, bg.from);
-    g.addColorStop(1, bg.to);
-    ctx.fillStyle = g;
-  }
+  ctx.fillStyle = '#0b1020';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#ff6b7a';
   ctx.font = '600 30px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('代码执行失败', W / 2, H / 2 - 10);
+  ctx.fillText('HTML 渲染失败', W / 2, H / 2 - 10);
   ctx.fillStyle = '#ffffff';
   ctx.font = '20px system-ui, sans-serif';
   ctx.fillText(reason.slice(0, 48), W / 2, H / 2 + 30);
-  ctx.fillStyle = '#9aa6c7';
-  ctx.font = '16px system-ui, sans-serif';
-  ctx.fillText('已显示兜底画面', W / 2, H / 2 + 62);
 }
 
-/** 播放器：异步逐帧绘制，避免沙箱执行阻塞主界面 */
+/** 播放器：HTML 渲染较重，限制到 12fps。 */
 export class Player {
   private raf = 0;
   private t0 = 0;
   private pausedAt = 0;
   private busy = false;
+  private lastDraw = 0;
   playing = false;
 
   constructor(
@@ -61,8 +82,11 @@ export class Player {
     if (!this.playing) return;
     const d = this.getAnim();
     const p = ((now - this.t0) % d.duration) / d.duration;
-    await this.draw(p);
-    this.onTick(p);
+    if (now - this.lastDraw > 1000 / 12) {
+      this.lastDraw = now;
+      await this.draw(p);
+      this.onTick(p);
+    }
     if (this.playing) this.raf = requestAnimationFrame(this.frame);
   };
 

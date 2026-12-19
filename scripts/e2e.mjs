@@ -64,27 +64,24 @@ const db = { prepare(sql) { return new Stmt(sql); } };
 /* ---------------- Mock AI binding ---------------- */
 let aiMode = 'ok';
 let aiCalls = 0;
-const goodCode = `function draw(ctx, t, W, H) {
-  ctx.fillStyle = '#0b1020';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#7c5cff';
-  ctx.beginPath();
-  ctx.arc(W / 2 + Math.cos(t * 6.283) * 180, H / 2, 40, 0, 6.283);
-  ctx.fill();
-}`;
+const goodCode = `<!doctype html><html><head><style>
+.stage{position:relative;width:720px;height:720px;overflow:hidden;background:#0b1020}
+.i{position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;background:#7c5cff;
+transform:rotate(calc(var(--t) * 360deg)) translateX(180px)}
+</style></head><body><div class="stage"><div class="i"></div></div></body></html>`;
 const ai = {
   async run(model, inputs) {
     aiCalls++;
     ok(model.startsWith('@cf/'), 'AI 调用使用官方模型 ID');
     ok(Array.isArray(inputs.messages) && inputs.messages.length === 2, 'AI 输入含 system + user messages');
     if (aiMode === 'throw') throw new Error('capacity 3040');
-    if (aiMode === 'garbage') return { response: '抱歉，我无法生成代码' };
-    return { response: '```js\n' + goodCode + '\n```', usage: { neurons: 42 } };
+    if (aiMode === 'garbage') return { response: '抱歉，我无法生成 HTML' };
+    return { response: '```html\n' + goodCode + '\n```', usage: { neurons: 42 } };
   },
 };
 
 let assetCalls = 0;
-const assets = { async fetch() { assetCalls++; return new Response('<!doctype html><title>动画代码 Studio</title>', { headers: { 'content-type': 'text/html' } }); } };
+const assets = { async fetch() { assetCalls++; return new Response('<!doctype html><title>动画 HTML Studio</title>', { headers: { 'content-type': 'text/html' } }); } };
 
 const env = { DB: db, AI: ai, ASSETS: assets, MOCK_AI: '0' };
 const call = (pathname, init, e = env) => worker.fetch(new Request(`https://anim.example.com${pathname}`, init), e);
@@ -106,14 +103,14 @@ eq(r.status, 200, 'AI 生成 200');
 j = await r.json();
 eq(j.ok, true, 'AI 生成 ok');
 eq(j.source, 'ai', '来源为 ai');
-eq(j.model, '@cf/zai-org/glm-4.7-flash', '模型名');
+eq(j.model, '@cf/deepseek-ai/deepseek-v4.1-flash-1214', '模型名');
 eq(j.neurons, 42, 'Neurons 用量被记录');
 ok(/^[a-f0-9]{12}$/.test(j.id), '作品 id 为 12 位 hex');
 eq(S.validateCode(j.anim).length, 0, 'AI 产物是合法代码动画');
-ok(j.anim.code.includes('function draw'), 'AI 产物含 draw 函数');
+ok(/<html[\s>]/i.test(j.anim.code), 'AI 产物是完整 HTML');
 eq(aiCalls, 1, 'AI 被调用一次');
 eq(rows.scripts.length, 1, '脚本已入库');
-ok(rows.scripts[0].dsl_json.includes('function draw'), 'D1 存的是生成代码');
+ok(/<html[\s>]/i.test(rows.scripts[0].dsl_json), 'D1 存的是生成 HTML');
 eq(rows.scripts[0].source, 'ai', 'D1 记录来源');
 eq(rows.scripts[0].neurons, 42, 'D1 记录 neurons');
 const firstId = j.id;
@@ -140,7 +137,7 @@ aiMode = 'ok';
 r = await call('/api/generate', postJSON({ prompt: '海面起伏的波浪光点', mock: true })); j = await r.json();
 eq(j.source, 'mock', 'body.mock 走离线模板');
 eq(j.neurons, 0, 'mock 不耗 Neurons');
-ok(j.anim.code.includes('function draw'), '模板代码含 draw 函数');
+ok(/<html[\s>]/i.test(j.anim.code), '模板是完整 HTML');
 eq(aiCalls, 1, 'mock 不调用 AI');
 
 r = await call('/api/generate', postJSON({}, { 'x-mock-ai': '1' })); j = await r.json();
@@ -192,7 +189,7 @@ eq(r.status, 204, 'OPTIONS 204');
 eq(r.headers.get('access-control-allow-origin'), '*', 'CORS 头存在');
 r = await call('/some/page');
 eq(r.status, 200, '非 API 路径 200');
-ok((await r.text()).includes('动画代码 Studio'), '静态资源由 ASSETS 返回');
+ok((await r.text()).includes('动画 HTML Studio'), '静态资源由 ASSETS 返回');
 eq(assetCalls, 1, 'ASSETS 被精确调用一次');
 
 broken = true;

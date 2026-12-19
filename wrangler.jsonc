@@ -38,12 +38,6 @@
       "binding": "DB",
       "database_name": "anim-db",
       "database_id": "fee91e51-eab4-4083-aa3a-034ef0ea9857"
-    },
-    {
-      "binding": "anim_db",
-      "database_name": "anim-db",
-      "database_id": "fee91e51-eab4-4083-aa3a-034ef0ea9857",
-      "remote": true
     }
   ],
   "observability": {

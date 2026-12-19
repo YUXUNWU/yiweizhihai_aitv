@@ -2,46 +2,32 @@ import { LIMITS, sanitizeCode, validateCode, type AnimCode } from '../shared/dsl
 import { mockCode } from '../shared/mock.ts';
 import type { AiBinding } from './env.ts';
 
-/** Free 档可用、代码能力很强的模型 */
-export const MODEL = '@cf/zai-org/glm-4.7-flash';
+/** CF Free 额度内当前最强：552B MoE，编码/推理/agentic 能力最强 */
+export const MODEL = '@cf/deepseek-ai/deepseek-v4.1-flash-1214';
 
-const SYSTEM = `你是一个 Canvas 动画代码生成器。用户用一句中文描述想要的动画，你只输出 JavaScript 代码，不要任何解释、不要 Markdown 代码块、不要注释。
+const SYSTEM = `你是一位顶尖的创意前端工程师和 Motion Designer。用户用一句中文描述想要的动画，你输出一份**完整、自包含、令人惊艳的 HTML 动画文档**。
 
-必须且只能定义一个纯函数：
-function draw(ctx, t, W, H) { ... }
+只输出 HTML 本身：不要解释，不要 Markdown 代码块，不要注释，不要 JSON。
 
-参数：
-- ctx 是 CanvasRenderingContext2D
-- t 是归一化时间 0..1
-- W / H 是画布宽高（720）
+【技术形态】
+- 输出完整文档：<\!doctype html><html><head><style>...</style></head><body>...</body></html>
+- 所有 CSS / SVG / JS 全部内联，禁止任何外部资源、字体、图片、脚本 URL。
+- 根容器固定 720x720：.stage{position:relative;width:720px;height:720px;overflow:hidden}
+- 动画必须由 CSS 变量 --t（0..1）驱动：:root / .stage 上的 --t 会被逐帧设置。
+- 用 calc(var(--t) * ...)、三角近似、keyframes + animation-delay 等实现确定性动画；同一 --t 必须画出同一帧。
+- 如果需要 JS，只能内联一小段用来设置样式，不得依赖网络或异步。
 
-示例：
-function draw(ctx, t, W, H) {
-  var g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#070b1e'); g.addColorStop(1, '#251a4a');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'lighter';
-  for (var i = 0; i < 40; i++) {
-    var a = (i / 40) * Math.PI * 2 + t * Math.PI * 2;
-    var x = W / 2 + Math.cos(a) * (120 + (i % 6) * 30);
-    var y = H / 2 + Math.sin(a) * (120 + (i % 6) * 30);
-    var k = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 + i);
-    ctx.globalAlpha = k;
-    ctx.fillStyle = i % 2 ? '#7c5cff' : '#4fe0ff';
-    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.arc(x, y, 3 + k * 8, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-}
+【画面要求】
+- 不是 demo，是一支可以直接录成视频的动画短片。
+- 分层构图：背景层（渐变/网格/噪点/远景）、主体层（贴合提示词）、氛围层（粒子/光尘/雾/光晕）、前景层（暗角/文字/装饰），至少 4 层。
+- 至少 4 套独立运动系统，时间错开：入场、主体运动、粒子爆发、余辉消散、镜头推拉。
+- 至少使用 3 种现代 CSS 能力：linear-gradient/radial-gradient、filter/box-shadow、mix-blend-mode、transform、clip-path、mask-image、SVG 滤镜。
+- 颜色有主色、辅色、高光色，至少 3 种；画面铺满 720x720，元素分布不要堆在中心。
+- 主体必须贴合提示词：烟花要有升空、爆炸、拖尾、余烬；雨要有远近层、斜向速度、地面涟漪；星空要有闪烁、星云、流星；波浪要有波峰波谷与高光。禁止套同一个圆环模板。
+- 结尾和开头自然循环或收束。
 
-严格要求：
-- 代码必须是纯函数：同样的 t 必须画出同样的画面。
-- 禁止 Date、Math.random、fetch、网络、DOM、self/window/document/globalThis、异步、动态执行。
-- 需要“随机”感就用 i、seed 和 Math.sin/cos 生成确定性伪随机。
-- 可以用循环、数组、Math、ctx 的所有 2D API（渐变、阴影、混合模式、路径、变换、文字）。
-- 画面要有构图、层次、色彩和运动，不要只画几个居中的圆。
-- 只输出代码本身，不要输出 JSON、解释或反引号。`;
+【自由】
+你对 HTML/CSS/SVG 的表达方式没有任何限制。不要偷懒，不要给几十个圆点绕中心转。充分发挥你的创造力。`;
 
 export interface GenResult {
   anim: AnimCode;
@@ -51,14 +37,14 @@ export interface GenResult {
   note: string;
 }
 
-/** 从模型文本中挖出 draw 函数代码 */
-export function extractCode(text: string): string | null {
-  const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
+/** 从模型文本中挖出完整 HTML 文档 */
+export function extractHtml(text: string): string | null {
+  const fence = text.match(/```(?:html|htm)?\s*([\s\S]*?)```/i);
   const body = fence ? fence[1] : text;
-  const start = body.indexOf('function draw');
+  const start = body.search(/<\!doctype\s+html|<html[\s>]/i);
   if (start < 0) return null;
-  const end = body.lastIndexOf('}');
-  return (end > start ? body.slice(start, end + 1) : body.slice(start)).trim();
+  const end = body.toLowerCase().lastIndexOf('</html>');
+  return (end > start ? body.slice(start, end + 7) : body.slice(start)).trim();
 }
 
 function modelText(res: unknown): string {
@@ -69,7 +55,10 @@ function modelText(res: unknown): string {
   if (Array.isArray(o.choices) && o.choices[0]?.message?.content) return String(o.choices[0].message.content);
   if (typeof o.output_text === 'string') return o.output_text;
   if (typeof o.result === 'string') return o.result;
-  if (o.result && typeof o.result === 'object' && typeof o.result.response === 'string') return o.result.response;
+  if (o.result && typeof o.result === 'object') {
+    if (typeof o.result.response === 'string') return o.result.response;
+    if (Array.isArray(o.result.choices) && o.result.choices[0]?.message?.content) return String(o.result.choices[0].message.content);
+  }
   return '';
 }
 
@@ -85,7 +74,7 @@ export interface GenerateOptions {
   forceMock?: boolean;
 }
 
-/** 生成动画代码：AI 优先，任何异常都降级到离线代码模板 */
+/** 生成 HTML 动画：AI 优先，任何异常都降级到离线模板 */
 export async function generateAnimation(prompt: string, opts: GenerateOptions = {}): Promise<GenResult> {
   const clean = (prompt || '').trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, LIMITS.maxPromptLen);
   const text = clean || '几何体旋转起舞';
@@ -100,12 +89,13 @@ export async function generateAnimation(prompt: string, opts: GenerateOptions = 
         { role: 'system', content: SYSTEM },
         { role: 'user', content: `动画描述：${text}` },
       ],
-      max_completion_tokens: 4096,
-      temperature: 0.35,
-      chat_template_kwargs: { enable_thinking: false },
+      max_completion_tokens: 32768,
+      temperature: 0.8,
+      reasoning_effort: 'max',
+      chat_template_kwargs: { enable_thinking: true },
     });
-    const code = extractCode(modelText(res));
-    if (!code) throw new Error('模型未返回 draw 函数代码');
+    const html = extractHtml(modelText(res));
+    if (!html) throw new Error('模型未返回 HTML 文档');
     const anim = sanitizeCode({
       version: 1,
       title: text.slice(0, LIMITS.maxTitleLen),
@@ -115,11 +105,11 @@ export async function generateAnimation(prompt: string, opts: GenerateOptions = 
       height: 720,
       background: { from: '#070b1e', to: '#251a4a', angle: 135 },
       caption: text.slice(0, LIMITS.maxCaptionLen),
-      code,
+      code: html,
     }, text);
     const errs = validateCode(anim);
-    if (errs.length) throw new Error(`代码校验失败: ${errs[0]}`);
-    return { anim, source: 'ai', model: MODEL, neurons: neuronsOf(res), note: 'Workers AI 生成代码' };
+    if (errs.length) throw new Error(`HTML 校验失败: ${errs[0]}`);
+    return { anim, source: 'ai', model: MODEL, neurons: neuronsOf(res), note: 'Workers AI 生成 HTML 动画' };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return {

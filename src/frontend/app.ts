@@ -1,8 +1,9 @@
 import qrcode from 'qrcode-generator';
 import { LIMITS, frameTime, type AnimCode } from '../shared/dsl.ts';
-import { INSPIRATIONS, mockCode } from '../shared/mock.ts';
-import { gallery, generate, getScript, health, inspirations, type GenResp } from './net.ts';
+import { mockCode } from '../shared/mock.ts';
+import { generate, getScript, health, type GenResp } from './net.ts';
 import { Player } from './renderer.ts';
+import { recordHtmlVideo } from './recorder.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('stage');
@@ -10,17 +11,7 @@ const ctx = canvas.getContext('2d')!;
 
 interface Current { id: string | null; anim: AnimCode; source: string; note: string; neurons: number; model: string; prompt: string }
 let current: Current | null = null;
-let tab: 'all' | 'mine' = 'all';
 let toastTimer = 0;
-
-const MINE_KEY = 'anim_studio_mine';
-const mine = (): string[] => {
-  try { return JSON.parse(localStorage.getItem(MINE_KEY) ?? '[]') as string[]; } catch { return []; }
-};
-const addMine = (id: string) => {
-  const arr = [id, ...mine().filter((x) => x !== id)].slice(0, 100);
-  localStorage.setItem(MINE_KEY, JSON.stringify(arr));
-};
 
 function toast(msg: string, ms = 2600): void {
   const t = $('toast');
@@ -48,28 +39,16 @@ function resizeCanvas(): void {
 function setCurrent(c: Current, autoplay = true): void {
   current = c;
   resizeCanvas();
-  $('src').textContent = c.source === 'ai' ? 'Workers AI' : c.source === 'fallback' ? 'AI 降级模板' : '离线模板';
+  $('src').textContent = c.source === 'ai' ? 'AI' : c.source === 'fallback' ? '降级模板' : '模板';
   $('src').className = `tag ${c.source}`;
   const d = c.anim;
-  $('meta').textContent = '';
-  const lines = [
-    d.title,
-    `${fmtTime(d.duration)}s · ${d.fps} fps · ${d.width}×${d.height} · ${d.code.split('\n').length} 行代码`,
-    `模型：${c.model}　Neurons：${c.neurons || '—'}`,
-    c.note,
-    c.prompt ? `提示词：${c.prompt}` : '',
-  ].filter(Boolean);
-  lines.forEach((line, i) => {
-    const div = document.createElement('div');
-    div.textContent = line;
-    if (i === 0) div.style.fontWeight = '600';
-    $('meta').appendChild(div);
-  });
-  const box = $<HTMLElement>('dslbox');
-  box.textContent = d.code;
-  box.hidden = true;
+  $('meta').textContent = `${d.title} · ${fmtTime(d.duration)}s · ${d.width}×${d.height} · ${c.model}`;
   $<HTMLInputElement>('prompt').value = c.prompt || $<HTMLInputElement>('prompt').value;
-  if (autoplay) { player.reset(); player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; }
+  if (autoplay) {
+    player.reset();
+    player.play();
+    $<HTMLButtonElement>('play').textContent = '暂停';
+  }
 }
 
 /* ------------------------------ 生成 / 载入 ------------------------------ */
@@ -78,20 +57,20 @@ async function doGenerate(): Promise<void> {
   const prompt = $<HTMLTextAreaElement>('prompt').value.trim().slice(0, LIMITS.maxPromptLen);
   const mock = $<HTMLInputElement>('mock').checked || new URLSearchParams(location.search).get('mock') === '1';
   const btn = $<HTMLButtonElement>('gen');
-  btn.disabled = true; btn.textContent = mock ? '模板生成中…' : 'AI 生成中…';
+  btn.disabled = true;
+  btn.textContent = '…';
   try {
     const r: GenResp = await generate(prompt, mock);
-    addMine(r.id);
     setCurrent({ id: r.id, anim: r.anim, source: r.source, note: r.note, neurons: r.neurons, model: r.model, prompt });
-    toast(r.source === 'ai' ? 'Workers AI 已生成动画代码' : r.note);
+    toast(r.source === 'ai' ? '已生成 HTML 动画' : r.note);
     history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
-    await loadGallery();
   } catch (e) {
     const anim = mockCode(prompt || '几何体旋转起舞');
     setCurrent({ id: null, anim, source: 'mock', note: '接口不可用，已用内置模板', neurons: 0, model: 'offline-template', prompt });
     toast(e instanceof Error ? e.message : '生成失败，已切换本地模板');
   } finally {
-    btn.disabled = false; btn.textContent = '生成动画';
+    btn.disabled = false;
+    btn.textContent = '↑';
   }
 }
 
@@ -99,7 +78,7 @@ async function loadScript(id: string): Promise<void> {
   try {
     const r = await getScript(id);
     $<HTMLTextAreaElement>('prompt').value = r.prompt;
-    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: `作品 ${r.id} · 播放 ${r.play_count} 次`, neurons: 0, model: r.model, prompt: r.prompt });
+    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: `作品 ${r.id}`, neurons: 0, model: r.model, prompt: r.prompt });
   } catch (e) {
     toast(e instanceof Error ? e.message : '作品加载失败');
     bootLocal();
@@ -108,37 +87,30 @@ async function loadScript(id: string): Promise<void> {
 
 function bootLocal(): void {
   const anim = mockCode('几何体旋转起舞');
-  setCurrent({ id: null, anim, source: 'mock', note: '首屏内置预览 · 写一句话即可生成新作品', neurons: 0, model: 'offline-template', prompt: '' });
+  setCurrent({ id: null, anim, source: 'mock', note: '首屏预览', neurons: 0, model: 'offline-template', prompt: '' });
 }
 
-/* ------------------------------ 画廊 ------------------------------ */
-
-async function loadGallery(): Promise<void> {
-  const box = $('gallery');
+async function doExport(): Promise<void> {
+  if (!current) return;
+  const btn = $<HTMLButtonElement>('export');
+  btn.disabled = true;
   try {
-    const g = await gallery(20);
-    const list = tab === 'mine' ? g.scripts.filter((s) => mine().includes(s.id)) : g.scripts;
-    box.textContent = '';
-    if (!list.length) { box.textContent = tab === 'mine' ? '你还没有生成过作品' : '画廊还是空的，来生成第一支动画吧'; return; }
-    for (const s of list) {
-      const item = document.createElement('div');
-      item.className = 'gitem';
-      const txt = document.createElement('div');
-      txt.className = 'g-txt';
-      const t = document.createElement('div'); t.className = 'g-t'; t.textContent = s.prompt || s.id;
-      const sub = document.createElement('div'); sub.className = 'g-s';
-      sub.textContent = `${new Date(s.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${s.source === 'ai' ? 'AI' : '模板'} · ${s.play_count} 次播放`;
-      txt.appendChild(t); txt.appendChild(sub);
-      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = '打开';
-      item.appendChild(txt); item.appendChild(tag);
-      item.addEventListener('click', () => {
-        history.replaceState(null, '', `${location.pathname}?s=${s.id}`);
-        void loadScript(s.id);
-      });
-      box.appendChild(item);
-    }
-  } catch {
-    box.textContent = '画廊暂不可用';
+    toast('正在逐帧录制视频…');
+    const blob = await recordHtmlVideo(current.anim, (p) => {
+      btn.textContent = `录制 ${Math.round(p * 100)}%`;
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `anim-${current.id ?? 'preview'}.webm`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('视频已导出到本地');
+  } catch (e) {
+    toast(e instanceof Error ? e.message : '录制失败');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '导出';
   }
 }
 
@@ -181,8 +153,11 @@ $('share').addEventListener('click', openShare);
 $('close').addEventListener('click', () => { $('modal').hidden = true; });
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
 $('copy').addEventListener('click', () => void copyLink());
-$('refresh').addEventListener('click', () => void loadGallery());
-$('reset').addEventListener('click', () => { player.reset(); player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; });
+$('export').addEventListener('click', () => void doExport());
+$('reset').addEventListener('click', () => {
+  player.reset(); player.play();
+  $<HTMLButtonElement>('play').textContent = '暂停';
+});
 $('play').addEventListener('click', () => {
   if (player.playing) { player.pause(); $<HTMLButtonElement>('play').textContent = '播放'; }
   else { player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; }
@@ -190,37 +165,25 @@ $('play').addEventListener('click', () => {
 $<HTMLInputElement>('seek').addEventListener('input', (e) => {
   player.seek(Number((e.target as HTMLInputElement).value) / 1000);
 });
-$('meta').addEventListener('click', () => { const b = $('dslbox'); b.hidden = !b.hidden; });
-for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) {
-  t.addEventListener('click', () => {
-    tab = t.dataset.tab as 'all' | 'mine';
-    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
-    void loadGallery();
-  });
-}
+$<HTMLTextAreaElement>('prompt').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    void doGenerate();
+  }
+});
 
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
   if (params.get('mock') === '1') $<HTMLInputElement>('mock').checked = true;
   if (params.get('p')) $<HTMLTextAreaElement>('prompt').value = (params.get('p') ?? '').slice(0, LIMITS.maxPromptLen);
 
-  const chips = $('chips');
-  const items = await inspirations().then((r) => r.items).catch(() => INSPIRATIONS);
-  for (const s of items) {
-    const b = document.createElement('button');
-    b.className = 'chip'; b.type = 'button'; b.textContent = s;
-    b.addEventListener('click', () => { $<HTMLTextAreaElement>('prompt').value = s; });
-    chips.appendChild(b);
-  }
-
   const sid = params.get('s');
   if (sid && /^[a-z0-9]{6,24}$/i.test(sid)) await loadScript(sid);
   else bootLocal();
 
   void health().then((h) => {
-    $('engine').textContent = h.mock ? '模板模式' : `代码模式 · ${h.model.split('/').pop()}`;
+    $('engine').textContent = h.model.split('/').pop() ?? h.model;
   }).catch(() => { $('engine').textContent = '离线预览'; });
-  void loadGallery();
 }
 
 void boot();

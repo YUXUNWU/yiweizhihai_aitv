@@ -2,11 +2,12 @@
   "name": "anim-studio-cloudflare",
   "version": "1.0.0",
   "private": true,
-  "description": "一句话生成编程动画：Cloudflare 免费大模型写 Canvas 代码，沙箱执行，D1 存作品",
+  "description": "一句话生成视频动画：Cloudflare 免费最强模型写 HTML，前端逐帧渲染并录制成视频",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "npm run build && wrangler dev",
+    "dev": "npm run build && wrangler dev --local",
+    "dev:remote": "npm run build && wrangler dev --remote",
     "deploy": "npm run build && wrangler d1 migrations apply anim-db --remote && wrangler deploy",
     "test": "node scripts/test.mjs && node scripts/e2e.mjs",
     "test:e2e": "node scripts/e2e.mjs",
@@ -22,6 +23,7 @@
     "wrangler": "^4.34.0"
   },
   "dependencies": {
+    "html-to-image": "^1.11.13",
     "qrcode-generator": "^1.4.4"
   },
   "engines": {

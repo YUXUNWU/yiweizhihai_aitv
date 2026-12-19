@@ -1,8 +1,4 @@
-/**
- * 离线代码模板生成器。
- * 用途：① 本地 wrangler dev 不开 remote AI；② Workers AI 报错/额度耗尽时兜底；③ 测试与演示。
- * 输出的是和 AI 产物同构的 AnimCode：一段纯函数 draw(ctx, t, W, H)。
- */
+/** 离线 HTML 模板生成器：断网 / AI 失败时的兜底动画。 */
 import { LIMITS, sanitizeCode, type AnimCode } from './dsl.ts';
 
 export interface Theme {
@@ -16,7 +12,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: 'star', label: '星空', hint: '繁星渐次亮起', keywords: ['星', '星空', '宇宙', '银河', 'star', 'space', '夜空'], from: '#070b1e', to: '#1b2a6b', palette: ['#ffffff', '#8fb7ff', '#c9a7ff', '#7c5cff'] },
+  { id: 'star', label: '星空', hint: '繁星渐次亮起', keywords: ['星', '星空', '宇宙', '银河', 'star', 'space'], from: '#070b1e', to: '#1b2a6b', palette: ['#ffffff', '#8fb7ff', '#c9a7ff', '#7c5cff'] },
   { id: 'rain', label: '雨夜', hint: '雨丝穿过霓虹', keywords: ['雨', '雨夜', '水滴', 'rain', '涟漪'], from: '#0a1024', to: '#16324a', palette: ['#7fd4ff', '#4f9bff', '#b6e7ff', '#ffffff'] },
   { id: 'wave', label: '波浪', hint: '光点随波起伏', keywords: ['波浪', '海', '水波', '流', 'wave', 'ocean', '正弦'], from: '#04121c', to: '#0b4a5a', palette: ['#4ff0d0', '#8affe0', '#23b8c8', '#ffffff'] },
   { id: 'heart', label: '心跳', hint: '呼吸般的缩放', keywords: ['心', '心跳', '爱', '呼吸', 'heart', 'pulse', '脉动'], from: '#1b0713', to: '#5a1234', palette: ['#ff6b9d', '#ff9ec4', '#ffd1e0', '#ffffff'] },
@@ -44,73 +40,41 @@ export function hashPrompt(s: string): number {
   return h >>> 0;
 }
 
-const BODIES: Record<string, string> = {
-  star: `for (var i = 0; i < 34; i++) {
-    var x = 40 + r() * (W - 80), y = 40 + r() * (H - 120);
-    var k = 0.35 + 0.65 * Math.abs(Math.sin(t * Math.PI * 2 + i * 0.7));
-    ctx.globalAlpha = k;
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 12;
-    ctx.beginPath(); ctx.arc(x, y, 1.5 + r() * 3.5, 0, Math.PI * 2); ctx.fill();
-  }`,
-  rain: `for (var i = 0; i < 46; i++) {
-    var x = 30 + r() * (W - 60);
-    var y = ((r() + t * (0.7 + r() * 0.6)) % 1) * (H + 180) - 90;
-    ctx.globalAlpha = 0.35 + r() * 0.5;
-    ctx.strokeStyle = palette[i % palette.length];
-    ctx.lineWidth = 1 + r() * 2;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 8, y + 34); ctx.stroke();
-  }`,
-  wave: `for (var i = 0; i < 44; i++) {
-    var x = 20 + (i / 44) * (W - 40);
-    var y = H / 2 + Math.sin(i * 0.32 + t * Math.PI * 2) * (60 + r() * 70);
-    ctx.globalAlpha = 0.4 + 0.5 * Math.abs(Math.sin(t * Math.PI + i));
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.beginPath(); ctx.arc(x, y, 3 + r() * 7, 0, Math.PI * 2); ctx.fill();
-  }`,
-  heart: `for (var i = 0; i < 9; i++) {
-    var k = 0.75 + 0.28 * Math.sin(t * Math.PI * 2 - i * 0.28);
-    ctx.globalAlpha = 0.2 + 0.6 * (1 - i / 9);
-    ctx.strokeStyle = palette[i % palette.length];
-    ctx.lineWidth = 2 + (i % 3);
-    ctx.beginPath(); ctx.arc(W / 2, H / 2, (45 + i * 26) * k, 0, Math.PI * 2); ctx.stroke();
-  }`,
-  firework: `for (var i = 0; i < 56; i++) {
-    var a = (i / 56) * Math.PI * 2 + r() * 0.2;
-    var d = Math.pow(t, 0.72) * (170 + r() * 190);
-    var x = W / 2 + Math.cos(a) * d, y = H / 2 + Math.sin(a) * d;
-    ctx.globalAlpha = Math.max(0, 1 - t) * (0.5 + r() * 0.5);
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10;
-    ctx.beginPath(); ctx.arc(x, y, 2 + r() * 4, 0, Math.PI * 2); ctx.fill();
-  }`,
-  code: `for (var i = 0; i < 36; i++) {
-    var gx = i % 6, gy = Math.floor(i / 6);
-    var k = Math.abs(Math.sin(t * Math.PI * 2 + i * 0.53));
-    ctx.globalAlpha = 0.12 + k * 0.7;
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.fillRect(90 + gx * 92, 90 + gy * 92, 52 + k * 20, 52 + k * 20);
-  }`,
-  sun: `for (var i = 0; i < 11; i++) {
-    var p = (t + i / 11) % 1;
-    ctx.globalAlpha = (1 - p) * 0.75;
-    ctx.strokeStyle = palette[i % palette.length];
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(W / 2, H / 2, 30 + p * 300, 0, Math.PI * 2); ctx.stroke();
-  }`,
-  geo: `for (var i = 0; i < 13; i++) {
-    var a = (i / 13) * Math.PI * 2 + t * Math.PI * 2;
-    var x = W / 2 + Math.cos(a) * 170, y = H / 2 + Math.sin(a) * 170;
-    ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(t * Math.PI * 2 + i));
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.save(); ctx.translate(x, y); ctx.rotate(a * 2);
-    if (i % 3 === 0) ctx.fillRect(-14, -14, 28, 28);
-    else { ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill(); }
-    ctx.restore();
-  }`,
+const BODIES: Record<string, { html: string; css: string }> = {
+  star: {
+    html: Array.from({ length: 42 }, (_, i) => `<i style="--i:${i};--x:${(i * 137) % 700 + 10}px;--y:${(i * 271) % 640 + 20}px;--d:${(i % 9) * 0.11}s"></i>`).join(''),
+    css: `i{position:absolute;left:var(--x);top:var(--y);width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 8px #8fb7ff;opacity:calc(.25 + .75 * abs(sin((var(--t) * 6.283) + var(--d) * 20)))}`,
+  },
+  rain: {
+    html: Array.from({ length: 36 }, (_, i) => `<i style="--i:${i};--x:${(i * 97) % 720}px;--d:${(i % 7) * 0.13}"></i>`).join(''),
+    css: `i{position:absolute;left:var(--x);top:calc((var(--t) + var(--d)) % 1 * 900px - 120px);width:2px;height:46px;background:linear-gradient(#7fd4ff,transparent);transform:rotate(14deg);opacity:.8}`,
+  },
+  wave: {
+    html: Array.from({ length: 40 }, (_, i) => `<i style="--i:${i};--x:${i * 18}px;--o:${(i % 5) * 0.4}"></i>`).join(''),
+    css: `i{position:absolute;left:var(--x);top:calc(360px + sin((var(--t) * 6.283) + var(--i) * .35) * 110px);width:10px;height:10px;border-radius:50%;background:#4ff0d0;box-shadow:0 0 14px #4ff0d0;opacity:calc(.4 + .5 * abs(sin((var(--t) * 6.283) + var(--i))))}`,
+  },
+  heart: {
+    html: Array.from({ length: 7 }, (_, i) => `<i style="--i:${i}"></i>`).join(''),
+    css: `i{position:absolute;left:50%;top:50%;width:calc(90px + var(--i) * 58px);height:calc(90px + var(--i) * 58px);margin:calc((90px + var(--i) * 58px) / -2);border:3px solid #ff6b9d;border-radius:50%;transform:scale(calc(.85 + .22 * sin(var(--t) * 6.283 - var(--i) * .4)));opacity:calc(.15 + .7 / (var(--i) + 1))}`,
+  },
+  firework: {
+    html: Array.from({ length: 48 }, (_, i) => `<i style="--i:${i};--a:${(i / 48) * 360}deg;--r:${140 + (i % 7) * 28}px"></i>`).join(''),
+    css: `i{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#ffd166;box-shadow:0 0 10px #ff7b6b;transform:rotate(var(--a)) translateX(calc(var(--r) * var(--t))) scale(calc(1 - var(--t)));opacity:calc(1 - var(--t))}`,
+  },
+  code: {
+    html: Array.from({ length: 36 }, (_, i) => `<i style="--i:${i};--c:${i % 6};--r:${Math.floor(i / 6)}"></i>`).join(''),
+    css: `i{position:absolute;left:calc(80px + var(--c) * 96px);top:calc(80px + var(--r) * 96px);width:56px;height:56px;background:#5cff9d;opacity:calc(.1 + .8 * abs(sin((var(--t) * 6.283) + var(--i) * .6)));box-shadow:0 0 18px #2fd47a}`,
+  },
+  sun: {
+    html: Array.from({ length: 9 }, (_, i) => `<i style="--i:${i}"></i>`).join(''),
+    css: `i{position:absolute;left:50%;top:50%;width:80px;height:80px;margin:-40px;border:4px solid #ffd36b;border-radius:50%;transform:scale(calc(1 + ((var(--t) + var(--i) / 9) % 1) * 7));opacity:calc(1 - ((var(--t) + var(--i) / 9) % 1))}`,
+  },
+  geo: {
+    html: Array.from({ length: 14 }, (_, i) => `<i style="--i:${i};--a:${(i / 14) * 360}deg"></i>`).join(''),
+    css: `i{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px;background:#7c5cff;transform:rotate(var(--a)) translateX(190px) rotate(calc(var(--t) * 720deg));opacity:calc(.5 + .5 * abs(sin((var(--t) * 6.283) + var(--i)))}`,
+  },
 };
 
-/** 生成一支完整动画代码。纯函数、确定性、不联网。 */
 export function mockCode(prompt: string): AnimCode {
   const text = (prompt || '').trim().slice(0, LIMITS.maxPromptLen);
   const theme = pickTheme(text);
@@ -118,27 +82,12 @@ export function mockCode(prompt: string): AnimCode {
   const duration = 4000 + (seed % 3000);
   const label = text.replace(/[「」"'\n]/g, '').slice(0, 16) || theme.label;
   const body = BODIES[theme.id] ?? BODIES.geo;
-  const code = `function draw(ctx, t, W, H) {
-  var r = seedRandom(${seed});
-  var palette = ${JSON.stringify(theme.palette)};
-  var g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '${theme.from}');
-  g.addColorStop(1, '${theme.to}');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'lighter';
-  ${body}
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '600 30px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(${JSON.stringify(label)}, W / 2, H - 58);
-}
-function seedRandom(s) {
-  return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+  *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+  .stage{position:relative;width:720px;height:720px;overflow:hidden;background:linear-gradient(135deg,${theme.from},${theme.to})}
+  ${body.css}
+  .cap{position:absolute;left:0;right:0;bottom:54px;text-align:center;color:#fff;font:600 30px system-ui,sans-serif;text-shadow:0 2px 18px #000}
+  </style></head><body><div class="stage">${body.html}<div class="cap">${label}</div></div></body></html>`;
 
   return sanitizeCode({
     version: 1,
@@ -149,7 +98,7 @@ function seedRandom(s) {
     height: 720,
     background: { from: theme.from, to: theme.to, angle: 135 },
     caption: `${theme.hint} · 模板生成（未调用 Workers AI）`,
-    code,
+    code: html,
   }, text);
 }
 

@@ -1,8 +1,8 @@
 /**
- * 代码模式契约 —— 前后端唯一的约定。
+ * HTML 视频契约 —— 前后端唯一约定。
  *
- * 模型输出一段纯函数代码 draw(ctx, t, W, H)，前端在沙箱里执行它逐帧绘制。
- * 不再有几何图元 DSL；旧 DSL 作品不兼容。
+ * 模型输出一份自包含 HTML 动画：内联 CSS / SVG / JS 均可。
+ * 前端把 HTML 逐帧渲染到 Canvas，并用 MediaRecorder 录制成 WebM。
  */
 
 export const CODE_VERSION = 1 as const;
@@ -12,20 +12,11 @@ export const LIMITS = {
   durationMax: 20000,
   canvasMin: 360,
   canvasMax: 1080,
-  maxCodeLen: 20000,
+  maxCodeLen: 200000,
   maxTitleLen: 48,
   maxCaptionLen: 120,
   maxPromptLen: 400,
 } as const;
-
-/** 静态禁止的能力：网络、宿主对象、动态执行、异步、非确定性随机 */
-export const BANNED_TOKENS = [
-  'fetch', 'XMLHttpRequest', 'WebSocket', 'import(', 'require(', 'importScripts',
-  'self', 'window', 'document', 'globalThis', 'postMessage',
-  'localStorage', 'sessionStorage', 'indexedDB', 'location', 'navigator',
-  'eval', 'Function(', 'new Function', 'WebAssembly', 'SharedArrayBuffer', 'Atomics',
-  'Worker', 'setTimeout', 'setInterval', 'Date(', 'Math.random',
-] as const;
 
 export interface Gradient { from: string; to: string; angle: number }
 
@@ -61,36 +52,16 @@ export function safeText(v: unknown, max: number): string {
   return v.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max);
 }
 
-export function hasBannedToken(code: string): string | null {
-  return BANNED_TOKENS.find((token) => code.includes(token)) ?? null;
-}
-
-export function fallbackCode(width: number, height: number, title: string): string {
+export function fallbackHtml(width: number, height: number, title: string): string {
   const t = JSON.stringify(title.slice(0, 20));
-  return `function draw(ctx, t, W, H) {
-  const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#0b1020');
-  g.addColorStop(1, '#251a4a');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  const n = 18;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + t * Math.PI * 2;
-    const x = W / 2 + Math.cos(a) * (90 + (i % 5) * 26);
-    const y = H / 2 + Math.sin(a) * (90 + (i % 5) * 26);
-    const k = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 + i);
-    ctx.globalAlpha = 0.25 + k * 0.65;
-    ctx.fillStyle = i % 2 ? '#7c5cff' : '#4fe0ff';
-    ctx.beginPath();
-    ctx.arc(x, y, 5 + k * 9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '600 28px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(${t}, W / 2, H - 60);
-}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+  .stage{position:relative;width:${width}px;height:${height}px;overflow:hidden;background:#0b1020}
+  .orb{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px;border-radius:50%;
+    background:radial-gradient(circle at 35% 35%,#8affe0,#4fe0ff 45%,#7c5cff 100%);
+    box-shadow:0 0 60px #4fe0ff;transform:rotate(calc(var(--t,0) * 360deg)) translateX(180px) scale(calc(0.7 + var(--t,0) * 0.6))}
+  .cap{position:absolute;left:0;right:0;bottom:54px;text-align:center;color:#fff;font:600 30px system-ui,sans-serif}
+  </style></head><body><div class="stage"><div class="orb"></div><div class="cap">${t}</div></div></body></html>`;
 }
 
 /** 把任意模型输出强制规整成合法 AnimCode。永不抛错。 */
@@ -117,9 +88,7 @@ export function sanitizeCode(raw: unknown, seedPrompt = ''): AnimCode {
   const title = safeText(o.title, LIMITS.maxTitleLen) || safeText(seedPrompt, LIMITS.maxTitleLen) || '未命名动画';
   const caption = safeText(o.caption, LIMITS.maxCaptionLen);
   const rawCode = typeof o.code === 'string' ? o.code.trim().slice(0, LIMITS.maxCodeLen) : '';
-  const code = rawCode && !hasBannedToken(rawCode) && rawCode.includes('function draw')
-    ? rawCode
-    : fallbackCode(width, height, title);
+  const code = rawCode && /<html[\s>]/i.test(rawCode) ? rawCode : fallbackHtml(width, height, title);
 
   return {
     version: CODE_VERSION,
@@ -145,12 +114,10 @@ export function validateCode(d: unknown): string[] {
   if (![24, 30, 60].includes(o.fps)) errs.push('fps 非法');
   if (!Number.isFinite(o.width) || o.width < LIMITS.canvasMin || o.width > LIMITS.canvasMax) errs.push('width 越界');
   if (!Number.isFinite(o.height) || o.height < LIMITS.canvasMin || o.height > LIMITS.canvasMax) errs.push('height 越界');
-  if (typeof o.code !== 'string' || !o.code) errs.push('code 缺失');
+  if (typeof o.code !== 'string' || !o.code) errs.push('html 缺失');
   else {
-    if (o.code.length > LIMITS.maxCodeLen) errs.push('code 过长');
-    const banned = hasBannedToken(o.code);
-    if (banned) errs.push(`code 含禁止能力: ${banned}`);
-    if (!o.code.includes('function draw')) errs.push('code 未定义 draw 函数');
+    if (o.code.length > LIMITS.maxCodeLen) errs.push('html 过长');
+    if (!/<html[\s>]/i.test(o.code)) errs.push('html 格式非法');
   }
   return errs;
 }

@@ -2,65 +2,58 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#0b1020">
-<meta name="description" content="一句话生成编程动画：免费大模型写 Canvas 代码，沙箱执行生成动画，扫码分享">
-<title>动画代码 Studio · 一句话生成编程动画</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0d0f">
+<meta name="description" content="一句话生成视频动画：免费最强大模型写 HTML，逐帧渲染并录制成 WebM">
+<title>动画 HTML Studio</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="dot"></span><b>动画代码 Studio</b></div>
-  <span id="engine" class="pill">初始化…</span>
-</header>
-
-<main>
-  <section class="stage-wrap">
-    <div class="stage"><canvas id="stage" width="720" height="720"></canvas></div>
-    <div class="timeline">
-      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="时间轴">
-      <span id="clock">0.00 / 0.00s</span>
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="dot"></span><span>动画 HTML Studio</span></div>
+    <div class="top-right">
+      <span id="src" class="tag">—</span>
+      <span id="engine" class="pill">初始化…</span>
     </div>
-    <div class="ctrls">
-      <button id="play" class="btn primary">暂停</button>
-      <button id="reset" class="btn">重播</button>
-      <button id="share" class="btn">扫码分享</button>
-    </div>
-  </section>
+  </header>
 
-  <section class="card">
-    <div class="card-h"><h2>说一句话，生成动画</h2><span class="muted">免登录 · 免费层</span></div>
-    <textarea id="prompt" rows="2" maxlength="400" placeholder="例如：星空里慢慢亮起的星星，或：霓虹雨夜的雨丝"></textarea>
-    <div class="row">
-      <button id="gen" class="btn primary grow">生成动画</button>
-      <label class="mock"><input id="mock" type="checkbox"> 离线模板</label>
-    </div>
-    <div id="chips" class="chips"></div>
-  </section>
+  <main>
+    <section class="preview">
+      <div class="stage"><canvas id="stage" width="720" height="720"></canvas></div>
+      <div class="bar">
+        <div class="timeline">
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="时间轴">
+          <span id="clock">0.00 / 0.00s</span>
+        </div>
+        <div class="btns">
+          <button id="play" class="btn primary">暂停</button>
+          <button id="reset" class="btn">重播</button>
+          <button id="export" class="btn">导出</button>
+          <button id="share" class="btn">分享</button>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <div class="card-h"><h2>当前作品</h2><span id="src" class="tag">—</span></div>
-    <div id="meta" class="meta muted">还没有作品，写一句话开始吧。</div>
-    <div id="dslbox" class="dslbox" hidden></div>
-  </section>
+    <div id="meta" class="meta">写一句话，让模型生成一支 HTML 动画。</div>
 
-  <section class="card">
-    <div class="card-h"><h2>作品画廊</h2><button id="refresh" class="link">刷新</button></div>
-    <div class="tabs"><button data-tab="all" class="tab on">最近</button><button data-tab="mine" class="tab">我的</button></div>
-    <div id="gallery" class="gallery muted">加载中…</div>
-  </section>
-
-  <p class="foot">Workers · Workers AI · D1 · Workers Static Assets｜全 Cloudflare 免费层驱动</p>
-</main>
+    <section class="composer">
+      <textarea id="prompt" rows="2" maxlength="400" placeholder="描述你想生成的动画，例如：烟花在夜空绽放…"></textarea>
+      <div class="composer-foot">
+        <label class="mock"><input id="mock" type="checkbox"> 离线模板</label>
+        <button id="gen" class="send" aria-label="生成动画" title="生成动画">↑</button>
+      </div>
+    </section>
+  </main>
+</div>
 
 <div id="modal" class="modal" hidden>
   <div class="sheet">
-    <div class="card-h"><h2>扫码进入这支动画</h2><button id="close" class="link">关闭</button></div>
+    <div class="sheet-head"><span>扫码或复制链接</span><button id="close" class="link">关闭</button></div>
     <img id="qr" alt="分享二维码">
     <p id="shareurl" class="url"></p>
-    <div class="row"><button id="copy" class="btn primary grow">复制链接</button></div>
-    <p class="muted small">手机扫一扫直接打开该作品；也可把链接发给好友。</p>
+    <button id="copy" class="btn primary wide">复制链接</button>
   </div>
 </div>
 <div id="toast" class="toast" hidden></div>
