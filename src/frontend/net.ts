@@ -1,4 +1,4 @@
-import type { AnimDSL } from '../shared/dsl.ts';
+import type { AnimCode } from '../shared/dsl.ts';
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -10,12 +10,12 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface GenResp {
-  ok: true; id: string; dsl: AnimDSL; source: string; model: string; neurons: number; note: string;
+  ok: true; id: string; anim: AnimCode; source: string; model: string; neurons: number; note: string;
 }
 
 export interface ScriptResp {
   ok: true; id: string; prompt: string; model: string; source: string;
-  created_at: number; play_count: number; dsl: AnimDSL;
+  created_at: number; play_count: number; anim: AnimCode;
 }
 
 export interface GalleryResp {

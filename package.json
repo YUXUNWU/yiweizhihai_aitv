@@ -2,7 +2,7 @@
   "name": "anim-studio-cloudflare",
   "version": "1.0.0",
   "private": true,
-  "description": "一句话生成编程动画：Cloudflare Workers AI 出 DSL + Canvas 渲染 + D1 存作品，全 Cloudflare 免费层方案",
+  "description": "一句话生成编程动画：Cloudflare 免费大模型写 Canvas 代码，沙箱执行，D1 存作品",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

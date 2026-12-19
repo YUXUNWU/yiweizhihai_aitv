@@ -1,11 +1,11 @@
-# 动画 DSL Studio
+# 动画代码 Studio
 
-**一句话生成编程动画**。移动端 H5，免注册登录，点开即是可播放的动画界面；支持链接进入与扫码进入，双入口、全 Cloudflare 免费层。
+**一句话生成编程动画**。移动端 H5，免注册登录；让 Cloudflare 免费大模型直接写 Canvas 动画代码，前端在沙箱中执行，D1 存代码，扫码分享。
 
 ```
-用户说一句 → Worker + Workers AI binding 生成动画 DSL
-           → 前端 Canvas 2D 解释渲染
-           → D1 存脚本
+用户说一句 → Workers AI 写 draw(ctx, t, W, H)
+           → Web Worker 沙箱执行代码
+           → D1 存代码
 ```
 
 ## 快速开始
@@ -22,13 +22,13 @@ npm run dev                        # http://127.0.0.1:8787/
 
 上线：`npm run d1:create` → 把 `database_id` 填进 `wrangler.jsonc` → `npm run d1:remote` → `npm run deploy`。
 
-完整步骤见 **[部署操作文档.md](./部署操作文档.md)**，选型与数据模型见 **[架构设计与选型.md](./架构设计与选型.md)**。
+完整步骤见 **[部署操作文档.md](./部署操作文档.md)**，架构与取舍见 **[架构设计与选型.md](./架构设计与选型.md)**。
 
 ## 核心设计
 
-- **LLM 只产出声明式 JSON（DSL），不产出可执行代码**：前端用 Canvas 2D 解释执行，无 `eval`、无 XSS 注入面；产物可校验、可入库、可 `?s=<id>` 深链复现。
-- **渲染在浏览器**：Canvas 2D 逐帧绘制动画，不吃 Workers 请求、CPU 和 Neurons。
-- **三级降级**：Workers AI 不可用 / 额度耗尽 / 返回非 JSON 时，自动切到离线模板生成器；`MOCK_AI=1`、`?mock=1`、请求头 `x-mock-ai: 1` 均可强制离线。
+- **代码即动画**：不再用受限的图元 DSL。模型输出一段纯函数 `draw(ctx, t, W, H)`，想画什么画什么，画面上限由模型代码能力决定。
+- **沙箱执行**：代码在独立 Web Worker 里运行，只有 OffscreenCanvas 2D；静态检查禁止网络/DOM/动态执行，超时自动终止。
+- **三级降级**：Workers AI 不可用、额度耗尽或返回无效代码时，自动切到 8 套离线代码模板。`?mock=1`、`.dev.vars` 的 `MOCK_AI=1`、请求头 `x-mock-ai: 1` 均可强制离线。
 - **双入口**：`anim-studio.<子域>.workers.dev` + `aitv.yiweizhihai.fun`（国内主入口，与 `game.`、`tcm.` 共用同一 zone）。
 
 ## 技术栈
@@ -36,16 +36,17 @@ npm run dev                        # http://127.0.0.1:8787/
 | 层 | 选型 |
 |---|---|
 | 前端 | 原生 TypeScript + Canvas 2D + esbuild（IIFE），`qrcode-generator` 本地生成二维码 |
+| 代码沙箱 | Web Worker + OffscreenCanvas + 静态黑名单 + 1.5s 超时 |
 | 后端 | 单个 Cloudflare Worker + Workers Static Assets + Workers AI binding（`@cf/zai-org/glm-4.7-flash`） |
-| 数据库 | D1：`scripts` 表 + 索引，参数化查询 |
+| 数据库 | D1：`scripts` 表存生成代码，参数化查询 |
 | 部署 | GitHub → Cloudflare Workers Builds |
 
 ## 目录
 
 ```
-src/shared/     dsl.ts（类型/规整/校验/插值）  mock.ts（8 主题离线模板）
-src/worker/     index.ts（路由） ai.ts（生成与降级） db.ts（D1） env.ts
-src/frontend/   app.ts renderer.ts net.ts index.html style.css
+src/shared/     dsl.ts（动画代码契约/规整/校验）  mock.ts（8 主题离线代码模板）
+src/worker/     index.ts（路由） ai.ts（AI 生成代码与降级） db.ts（D1） env.ts
+src/frontend/   app.ts renderer.ts codeRunner.ts net.ts index.html style.css
 migrations/     0001_init.sql
 scripts/        build.mjs test.mjs e2e.mjs
 wrangler.jsonc  单配置：assets / ai / d1 / workers_dev / routes
@@ -54,8 +55,8 @@ public/         构建产物（Workers Static Assets 目录）
 
 ## 额度与限制
 
-- Workers AI 每天 1 万 Neurons 免费（00:00 UTC 重置），本场景约 400–600 次生成/天；**前沿模型（GLM-5.3 / DeepSeek V4 / Kimi）需 Workers Paid**，Free 调用会 403，工程会自动降级。
-- Workers AI 无本地模拟：`wrangler dev` 开真实 AI 也会计费，本地请保持 `MOCK_AI=1`。
-- `*.workers.dev` 在中国大陆访问不稳定，国内请用自有域名入口；绑 Custom Domain 不需要 ICP 备案。
+- Workers AI 每天 1 万 Neurons 免费（00:00 UTC 重置）；代码输出一次约 200–500 Neurons，约 20–50 次生成/天。
+- Workers AI 没有本地模拟：本地要测真实 AI 用 `npm run dev -- --remote`；`*.workers.dev` 在国内常被污染，国内优先用部署后的自有域名。
+- 模型代码必须纯函数：禁用 `Math.random` / `Date` / 网络 / DOM；伪随机请用 seed 与 `Math.sin/cos`。
 
 MIT License。

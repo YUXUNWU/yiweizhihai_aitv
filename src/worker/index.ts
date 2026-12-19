@@ -1,5 +1,5 @@
 import { INSPIRATIONS } from '../shared/mock.ts';
-import { generateDSL, MODEL } from './ai.ts';
+import { generateAnimation, MODEL } from './ai.ts';
 import { getScript, incPlay, listScripts, saveScript } from './db.ts';
 import type { Env } from './env.ts';
 
@@ -38,18 +38,18 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return json({ ok: true, items: INSPIRATIONS });
   }
 
-  // 生成动画 DSL
+  // 生成动画代码
   if (path === '/api/generate' && method === 'POST') {
     let body: { prompt?: string; mock?: boolean } = {};
     try { body = await request.json() as typeof body; } catch { return err('请求体必须是 JSON'); }
     const prompt = typeof body.prompt === 'string' ? body.prompt.slice(0, 400) : '';
     const forceMock = env.MOCK_AI === '1' || body.mock === true || request.headers.get('x-mock-ai') === '1';
-    const gen = await generateDSL(prompt, { ai: env.AI, forceMock });
+    const gen = await generateAnimation(prompt, { ai: env.AI, forceMock });
     const id = newId();
     await saveScript(env.DB, {
-      id, prompt, dsl: gen.dsl, model: gen.model, source: gen.source, neurons: gen.neurons,
+      id, prompt, code: gen.anim.code, model: gen.model, source: gen.source, neurons: gen.neurons,
     });
-    return json({ ok: true, id, dsl: gen.dsl, source: gen.source, model: gen.model, neurons: gen.neurons, note: gen.note });
+    return json({ ok: true, id, anim: gen.anim, source: gen.source, model: gen.model, neurons: gen.neurons, note: gen.note });
   }
 
   // 读取单条作品（深链 ?s=<id> 用）
@@ -62,7 +62,17 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       ok: true,
       id: row.id, prompt: row.prompt, model: row.model, source: row.source,
       created_at: row.created_at, play_count: row.play_count + 1,
-      dsl: JSON.parse(row.dsl_json),
+      anim: {
+        version: 1,
+        title: row.prompt.slice(0, 48),
+        duration: 6000,
+        fps: 30,
+        width: 720,
+        height: 720,
+        background: { from: '#070b1e', to: '#251a4a', angle: 135 },
+        caption: row.prompt.slice(0, 120),
+        code: row.code,
+      },
     });
   }
 

@@ -1,14 +1,14 @@
 import qrcode from 'qrcode-generator';
-import { LIMITS, frameTime, type AnimDSL } from '../shared/dsl.ts';
-import { INSPIRATIONS, mockDSL } from '../shared/mock.ts';
+import { LIMITS, frameTime, type AnimCode } from '../shared/dsl.ts';
+import { INSPIRATIONS, mockCode } from '../shared/mock.ts';
 import { gallery, generate, getScript, health, inspirations, type GenResp } from './net.ts';
-import { drawFrame, Player } from './renderer.ts';
+import { Player } from './renderer.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('stage');
 const ctx = canvas.getContext('2d')!;
 
-interface Current { id: string | null; dsl: AnimDSL; source: string; note: string; neurons: number; model: string; prompt: string }
+interface Current { id: string | null; anim: AnimCode; source: string; note: string; neurons: number; model: string; prompt: string }
 let current: Current | null = null;
 let tab: 'all' | 'mine' = 'all';
 let toastTimer = 0;
@@ -32,17 +32,17 @@ function toast(msg: string, ms = 2600): void {
 
 function fmtTime(ms: number): string { return (ms / 1000).toFixed(2); }
 
-const player = new Player(ctx, () => current!.dsl, (p) => {
+const player = new Player(ctx, () => current!.anim, (p) => {
   $<HTMLInputElement>('seek').value = String(Math.round(p * 1000));
-  $('clock').textContent = `${fmtTime(frameTime(current!.dsl, p))} / ${fmtTime(current!.dsl.duration)}s`;
+  $('clock').textContent = `${fmtTime(frameTime(current!.anim, p))} / ${fmtTime(current!.anim.duration)}s`;
 });
 
 function resizeCanvas(): void {
-  const d = current?.dsl;
+  const d = current?.anim;
   if (!d) return;
   if (canvas.width !== d.width) canvas.width = d.width;
   if (canvas.height !== d.height) canvas.height = d.height;
-  canvas.style.aspectRatio = `${d.width} / ${d.height}`; // CSS 等比缩放，内部分辨率与 DSL 一致
+  canvas.style.aspectRatio = `${d.width} / ${d.height}`;
 }
 
 function setCurrent(c: Current, autoplay = true): void {
@@ -50,27 +50,26 @@ function setCurrent(c: Current, autoplay = true): void {
   resizeCanvas();
   $('src').textContent = c.source === 'ai' ? 'Workers AI' : c.source === 'fallback' ? 'AI 降级模板' : '离线模板';
   $('src').className = `tag ${c.source}`;
-  const d = c.dsl;
+  const d = c.anim;
   $('meta').textContent = '';
   const lines = [
     d.title,
-    `${fmtTime(d.duration)}s · ${d.fps} fps · ${d.width}×${d.height} · ${d.elements.length} 个元素`,
+    `${fmtTime(d.duration)}s · ${d.fps} fps · ${d.width}×${d.height} · ${d.code.split('\n').length} 行代码`,
     `模型：${c.model}　Neurons：${c.neurons || '—'}`,
     c.note,
     c.prompt ? `提示词：${c.prompt}` : '',
   ].filter(Boolean);
   lines.forEach((line, i) => {
     const div = document.createElement('div');
-    div.textContent = line; // 全程 textContent，用户提示词不构成 HTML 注入面
+    div.textContent = line;
     if (i === 0) div.style.fontWeight = '600';
     $('meta').appendChild(div);
   });
   const box = $<HTMLElement>('dslbox');
-  box.textContent = JSON.stringify(d, null, 2);
+  box.textContent = d.code;
   box.hidden = true;
   $<HTMLInputElement>('prompt').value = c.prompt || $<HTMLInputElement>('prompt').value;
   if (autoplay) { player.reset(); player.play(); $<HTMLButtonElement>('play').textContent = '暂停'; }
-  else drawFrame(ctx, d, 0);
 }
 
 /* ------------------------------ 生成 / 载入 ------------------------------ */
@@ -83,14 +82,13 @@ async function doGenerate(): Promise<void> {
   try {
     const r: GenResp = await generate(prompt, mock);
     addMine(r.id);
-    setCurrent({ id: r.id, dsl: r.dsl, source: r.source, note: r.note, neurons: r.neurons, model: r.model, prompt });
-    toast(r.source === 'ai' ? 'Workers AI 已生成动画' : r.note);
+    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: r.note, neurons: r.neurons, model: r.model, prompt });
+    toast(r.source === 'ai' ? 'Workers AI 已生成动画代码' : r.note);
     history.replaceState(null, '', `${location.pathname}?s=${r.id}`);
     await loadGallery();
   } catch (e) {
-    // 接口不可用时（例如纯静态预览）仍用本地模板给出画面
-    const d = mockDSL(prompt || '几何体旋转起舞');
-    setCurrent({ id: null, dsl: d, source: 'mock', note: '接口不可用，已用内置模板', neurons: 0, model: 'offline-template', prompt });
+    const anim = mockCode(prompt || '几何体旋转起舞');
+    setCurrent({ id: null, anim, source: 'mock', note: '接口不可用，已用内置模板', neurons: 0, model: 'offline-template', prompt });
     toast(e instanceof Error ? e.message : '生成失败，已切换本地模板');
   } finally {
     btn.disabled = false; btn.textContent = '生成动画';
@@ -101,7 +99,7 @@ async function loadScript(id: string): Promise<void> {
   try {
     const r = await getScript(id);
     $<HTMLTextAreaElement>('prompt').value = r.prompt;
-    setCurrent({ id: r.id, dsl: r.dsl, source: r.source, note: `作品 ${r.id} · 播放 ${r.play_count} 次`, neurons: 0, model: r.model, prompt: r.prompt });
+    setCurrent({ id: r.id, anim: r.anim, source: r.source, note: `作品 ${r.id} · 播放 ${r.play_count} 次`, neurons: 0, model: r.model, prompt: r.prompt });
   } catch (e) {
     toast(e instanceof Error ? e.message : '作品加载失败');
     bootLocal();
@@ -109,8 +107,8 @@ async function loadScript(id: string): Promise<void> {
 }
 
 function bootLocal(): void {
-  const d = mockDSL('几何体旋转起舞');
-  setCurrent({ id: null, dsl: d, source: 'mock', note: '首屏内置预览 · 写一句话即可生成新作品', neurons: 0, model: 'offline-template', prompt: '' });
+  const anim = mockCode('几何体旋转起舞');
+  setCurrent({ id: null, anim, source: 'mock', note: '首屏内置预览 · 写一句话即可生成新作品', neurons: 0, model: 'offline-template', prompt: '' });
 }
 
 /* ------------------------------ 画廊 ------------------------------ */
@@ -206,7 +204,6 @@ async function boot(): Promise<void> {
   if (params.get('mock') === '1') $<HTMLInputElement>('mock').checked = true;
   if (params.get('p')) $<HTMLTextAreaElement>('prompt').value = (params.get('p') ?? '').slice(0, LIMITS.maxPromptLen);
 
-  // 灵感 chips
   const chips = $('chips');
   const items = await inspirations().then((r) => r.items).catch(() => INSPIRATIONS);
   for (const s of items) {
@@ -221,7 +218,7 @@ async function boot(): Promise<void> {
   else bootLocal();
 
   void health().then((h) => {
-    $('engine').textContent = h.mock ? '离线模板模式' : `AI: ${h.model.split('/').pop()}`;
+    $('engine').textContent = h.mock ? '模板模式' : `代码模式 · ${h.model.split('/').pop()}`;
   }).catch(() => { $('engine').textContent = '离线预览'; });
   void loadGallery();
 }
